@@ -18,6 +18,9 @@ export function App() {
   const currentText = useRef("");
   // Bumped to remount the editor with a new document (examples menu).
   const [editorKey, setEditorKey] = useState(0);
+  // Phones (portrait) show one pane at a time; ignored by the desktop layout.
+  const [mobileTab, setMobileTab] = useState<"pattern" | "preview">("pattern");
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     store.load(PROJECT_ID).then((loaded) =>
@@ -93,7 +96,7 @@ export function App() {
           <span>
             {stats.rounds} rang{stats.rounds > 1 ? "s" : ""}
           </span>
-          <span>{stats.stitches} mailles au total</span>
+          <span className="stat-secondary">{stats.stitches} mailles au total</span>
           {stats.errors > 0 && (
             <span className="stat-error">
               {stats.errors} erreur{stats.errors > 1 ? "s" : ""}
@@ -107,25 +110,58 @@ export function App() {
           {stats.errors === 0 && stats.warnings === 0 && stats.rounds > 0 && <span className="stat-ok">Tout compte ✓</span>}
         </div>
       </header>
-      <main className="workspace">
-        <section className="panel">
+      <main className={`workspace show-${mobileTab}`}>
+        <section className="panel panel-pattern" id="panel-pattern">
           <h2>Patron</h2>
           {project && (
             <PatternEditor
               key={editorKey}
               initialValue={project.pattern} onChange={handleChange} onCursorLine={setCursorLine} />
           )}
-          <footer className="syntax-help">
+          <footer className={`syntax-help${helpOpen ? " open" : ""}`}>
+            <button
+              type="button"
+              className="syntax-help-toggle"
+              aria-expanded={helpOpen}
+              onClick={() => setHelpOpen((o) => !o)}
+            >
+              Aide syntaxe {helpOpen ? "▾" : "▸"}
+            </button>
+            <div className="syntax-help-body">
             Un rang par ligne, numéroté : <code>3: 6 ms</code>, ou une plage <code>5-10: 30 ms</code>. Départ :{" "}
             <code>1: cm 6</code> (cercle magique). Points : {STITCHES.map((s) => `${s.id} (${s.label})`).join(", ")}.
             Répétitions : <code>(1 ms, 1 aug)*6</code>. Commentaires : <code># …</code>
+            </div>
           </footer>
         </section>
-        <section className="panel">
+        <section className="panel panel-preview" id="panel-preview">
           <h2>Aperçu 3D</h2>
           <Preview rounds={analysis.rounds} highlightRounds={highlightRounds} />
         </section>
       </main>
+      <nav className="mobile-tabs" role="tablist" aria-label="Affichage">
+        {(
+          [
+            ["pattern", "Patron", "panel-pattern"],
+            ["preview", "Aperçu 3D", "panel-preview"],
+          ] as const
+        ).map(([id, label, panel]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === id}
+            aria-controls={panel}
+            className={mobileTab === id ? "active" : ""}
+            onClick={() => setMobileTab(id)}
+          >
+            {label}
+            {id === "pattern" && stats.errors + stats.warnings > 0 && (
+              <span className={`tab-badge ${stats.errors ? "error" : "warning"}`}>{stats.errors + stats.warnings}</span>
+            )}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

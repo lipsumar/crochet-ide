@@ -12,8 +12,10 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+html, body { overflow: hidden; overscroll-behavior: none; }
+body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
-.app { display: flex; flex-direction: column; height: 100%; }
+.app { display: flex; flex-direction: column; height: 100%; height: 100dvh; }
 
 .app-header {
   display: flex;
@@ -44,9 +46,6 @@ html, body, #root { height: 100%; margin: 0; }
   grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr);
   gap: 16px;
   padding: 16px;
-}
-@media (max-width: 800px) {
-  .workspace { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 }
 
 .panel {
@@ -130,3 +129,91 @@ html, body, #root { height: 100%; margin: 0; }
 .preview-options label.disabled { color: var(--muted); }
 .preview-options input[type="range"] { width: 110px; accent-color: var(--accent); }
 .preview-options input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+
+/* Collapsible bits: always open on desktop. */
+.syntax-help-toggle, .preview-options-toggle { display: none; }
+.preview-options-body { display: flex; flex-direction: column; gap: 6px; }
+.mobile-tabs { display: none; }
+
+/* ---------- Phones, portrait: one pane at a time + bottom tab bar ---------- */
+@media (max-width: 700px) {
+  .app-header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); }
+  .app-header h1 { font-size: 17px; }
+  .examples { margin-right: 0; margin-left: auto; min-height: 40px; font-size: 15px; padding: 6px 10px; }
+  .stats { width: 100%; gap: 6px; font-size: 12px; }
+  .stats .stat-secondary { display: none; }
+
+  .workspace { display: block; padding: 0; position: relative; }
+  .workspace .panel { position: absolute; inset: 0; border: 0; border-radius: 0; }
+  .workspace.show-pattern .panel-preview,
+  .workspace.show-preview .panel-pattern { display: none; }
+  .panel h2 { display: none; }
+
+  .pattern-editor .cm-editor { font-size: 16px !important; } /* 16px: no iOS zoom on focus */
+  .pattern-editor .cm-scroller { line-height: 1.9; }
+
+  .syntax-help { padding: 0; }
+  .syntax-help-toggle {
+    display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left;
+    font: inherit; font-size: 14px; color: var(--muted); background: none; border: 0; cursor: pointer;
+  }
+  .syntax-help-body { display: none; padding: 0 16px 12px; font-size: 13px; line-height: 1.6; }
+  .syntax-help.open .syntax-help-body { display: block; }
+
+  .preview-modes button { min-height: 40px; padding: 0 16px; font-size: 14px; }
+  .preview-options { padding: 0; gap: 0; max-width: calc(100% - 210px); min-width: 120px; }
+  .preview-options-toggle {
+    display: block; min-height: 44px; padding: 0 12px; text-align: left;
+    font: inherit; font-size: 14px; color: var(--text); background: none; border: 0; cursor: pointer;
+  }
+  .preview-options:not(.open) .preview-options-body { display: none; }
+  .preview-options.open { max-width: none; right: 12px; background: var(--panel); z-index: 2; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); }
+  .preview-options-body { padding: 4px 12px 12px; gap: 4px; font-size: 14px; }
+  .preview-options label { min-height: 40px; }
+  .preview-options input[type="range"] { width: 55%; height: 32px; }
+  .preview-options input[type="checkbox"] { width: 22px; height: 22px; }
+  .preview-legend { font-size: 11px; gap: 2px 10px; max-width: calc(100% - 24px); bottom: 60px; }
+  .preview-reset { min-height: 40px; font-size: 14px; padding: 0 14px; }
+
+  .mobile-tabs {
+    display: flex; border-top: 1px solid var(--border); background: var(--panel);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mobile-tabs button {
+    flex: 1; min-height: 56px; font: inherit; font-size: 15px; font-weight: 600;
+    color: var(--muted); background: none; border: 0; border-top: 3px solid transparent; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .mobile-tabs button.active { color: var(--accent); border-top-color: var(--accent); }
+  .tab-badge {
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+    font-size: 12px; line-height: 20px; color: white;
+  }
+  .tab-badge.error { background: #c0392b; }
+  .tab-badge.warning { background: #d08a00; }
+}
+
+/* ---------- Phones, landscape: both panes side by side, compact chrome ---------- */
+@media (max-height: 500px) and (min-width: 701px) {
+  .app-header { padding: 4px 12px; padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  .app-header h1 { font-size: 15px; }
+  .stats .stat-secondary { display: none; }
+  .workspace { gap: 8px; padding: 6px; padding-left: max(6px, env(safe-area-inset-left)); padding-right: max(6px, env(safe-area-inset-right)); grid-template-columns: 1fr 1fr; }
+  .panel h2 { display: none; }
+  .pattern-editor .cm-editor { font-size: 16px !important; }
+  .syntax-help { padding: 0; }
+  .syntax-help-toggle {
+    display: block; width: 100%; min-height: 36px; padding: 0 12px; text-align: left;
+    font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; cursor: pointer;
+  }
+  .syntax-help-body { display: none; padding: 0 12px 8px; }
+  .syntax-help.open .syntax-help-body { display: block; max-height: 40dvh; overflow: auto; }
+  .preview-options { padding: 0; }
+  .preview-options-toggle {
+    display: block; min-height: 36px; padding: 0 10px; text-align: left;
+    font: inherit; font-size: 13px; color: var(--text); background: none; border: 0; cursor: pointer;
+  }
+  .preview-options:not(.open) .preview-options-body { display: none; }
+  .preview-options-body { padding: 0 10px 8px; }
+  .preview-legend { display: none; }
+}

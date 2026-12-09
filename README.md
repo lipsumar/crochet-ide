@@ -8,7 +8,9 @@ resulting piece. The user interface is in French.
 | --- | --- |
 | ![Structure view](docs/screenshots/01-ball.png) | ![Realistic view](docs/screenshots/04-ball-realistic.png) |
 
-Try it online: https://lipsumar.github.io/crochet-ide/
+Try it online: https://lipsumar.github.io/crochet-ide/ (works on phones too:
+in portrait, "Patron" / "Aperçu 3D" tabs at the bottom; one finger rotates the
+preview, pinch zooms).
 
 ## Running it
 

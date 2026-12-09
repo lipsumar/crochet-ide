@@ -33,6 +33,8 @@ export class PreviewScene {
   private resizeObserver: ResizeObserver;
   private frame = 0;
   private hasFramed = false;
+  /** True while the camera is where frameModel() put it. */
+  private autoFramed = false;
   private mode: PreviewMode = "structure";
   private realistic: RealisticView;
   private realisticRoot = new THREE.Group();
@@ -61,6 +63,8 @@ export class PreviewScene {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.addEventListener("change", () => this.requestRender());
+    // Once the user moves the camera, resizes no longer reframe the piece.
+    this.controls.addEventListener("start", () => (this.autoFramed = false));
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -151,8 +155,11 @@ export class PreviewScene {
       this.mode === "realistic"
         ? Math.max(this.realistic.size(), 4)
         : Math.max(this.shape?.height ?? 0, (this.shape?.maxRadius ?? 0) * 2, 4);
-    this.camera.position.set(size * 1.1, size * 0.9, size * 1.6);
+    // Back off on narrow (portrait) viewports so the piece fits horizontally.
+    const k = 1 / Math.min(1, Math.max(this.camera.aspect, 0.3));
+    this.camera.position.set(size * 1.1 * k, size * 0.9 * k, size * 1.6 * k);
     this.controls.target.set(0, 0, 0);
+    this.autoFramed = true;
     this.controls.update();
     this.requestRender();
   }
@@ -181,6 +188,8 @@ export class PreviewScene {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // E.g. the preview tab is shown for the first time on a phone, or rotated.
+    if (this.autoFramed) this.frameModel();
     this.requestRender();
   }
 

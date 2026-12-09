@@ -42,6 +42,8 @@ export function Preview({ rounds, highlightRounds }: Props) {
   const shape = useMemo(() => buildShape(rounds), [rounds]);
   const [mode, setMode] = useState<PreviewMode>("structure");
   const [realistic, setRealistic] = useState(DEFAULT_REALISTIC);
+  // Settings panel: always open on desktop (CSS), collapsible on phones.
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
   useEffect(() => {
     scene.current = new PreviewScene(host.current!, realistic);
@@ -90,7 +92,16 @@ export function Preview({ rounds, highlightRounds }: Props) {
         ))}
       </div>
       {mode === "realistic" && (
-        <div className="preview-options">
+        <div className={`preview-options${optionsOpen ? " open" : ""}`}>
+          <button
+            type="button"
+            className="preview-options-toggle"
+            aria-expanded={optionsOpen}
+            onClick={() => setOptionsOpen((o) => !o)}
+          >
+            Réglages {optionsOpen ? "▾" : "▸"}
+          </button>
+          <div className="preview-options-body">
           <label>
             <input type="checkbox" checked={realistic.stuffing} onChange={(e) => update({ stuffing: e.target.checked })} />
             Rembourrage
@@ -122,6 +133,7 @@ export function Preview({ rounds, highlightRounds }: Props) {
             <input type="checkbox" checked={realistic.gravity} onChange={(e) => update({ gravity: e.target.checked })} />
             Gravité
           </label>
+          </div>
         </div>
       )}
       <div className="preview-legend">
