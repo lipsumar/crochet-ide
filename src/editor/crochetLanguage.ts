@@ -197,15 +197,22 @@ function stitchCompletions(context: CompletionContext) {
 
 // --- Theme ------------------------------------------------------------------
 
+/** Monospace stack: system fonts on every platform, generic fallback last. */
+const EDITOR_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "15px" },
-  ".cm-scroller": { fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, monospace", lineHeight: "1.7" },
+  ".cm-scroller": { fontFamily: EDITOR_FONT, lineHeight: "1.7" },
   ".cm-content": { padding: "12px 4px" },
   ".cm-gutters": { background: "transparent", border: "none", color: "#b3a796" },
   ".cm-activeLine": { background: "rgba(61, 90, 241, 0.06)" },
   ".cm-activeLineGutter": { background: "transparent", color: "#3d5af1" },
   ".cm-stitch-count": {
     marginLeft: "1.5em",
+    // Never split the badge when a long line wraps (phones).
+    display: "inline-block",
+    whiteSpace: "pre",
+    lineHeight: "normal",
     padding: "1px 8px",
     borderRadius: "10px",
     fontSize: "12px",
