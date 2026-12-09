@@ -6,13 +6,17 @@
  * Geometry: a stitch is 1 unit tall and STITCH_WIDTH wide, so a ring of n
  * stitches has radius n·w / 2π. Consecutive rings are 1 unit apart along the
  * fabric: Δr comes from the stitch counts and Δy = √(1 − Δr²). With w = π/3,
- * adding 6 stitches per round gives a flat disc, a constant count gives a
- * tube, and decreases close the piece back up.
+ * adding 6 stitches per round would give a flat disc; every round is lifted
+ * by at least MIN_ROUND_STEP instead so that no two rounds overlap and every
+ * link stays visible (flat parts become shallow cones). A constant count gives
+ * a tube, and decreases close the piece back up.
  */
 import type { Round } from "../pattern";
 
 export const STITCH_HEIGHT = 1;
 export const STITCH_WIDTH = Math.PI / 3;
+/** Minimum height between two rounds, for readability. */
+export const MIN_ROUND_STEP = 0.45;
 
 /** Index used in `parents` for the centre of the magic ring. */
 export const MAGIC_RING = -1;
@@ -64,7 +68,7 @@ export function buildShape(rounds: Round[]): Shape {
 
     for (const stitch of round.stitches) {
       const parents =
-        index === 0 || previous.length === 0
+        round.start || previous.length === 0
           ? [MAGIC_RING]
           : // On a count mismatch, wrap around rather than dropping links.
             Array.from({ length: stitch.consumes }, (_, i) => previous[(used + i) % previous.length]);
@@ -100,11 +104,11 @@ function profile(rounds: Round[]): Ring[] {
     const prev = rings[rings.length - 1];
     const radius = ringRadius(round.produced);
     let dr = radius - prev.radius;
-    let dy = 0; // round 1 is worked flat into the magic ring
+    let dy = MIN_ROUND_STEP;
     if (index > 0) {
       // More increases than a flat disc can hold would ruffle; keep it flat.
       dr = Math.max(-STITCH_HEIGHT, Math.min(STITCH_HEIGHT, dr));
-      dy = Math.sqrt(Math.max(0, STITCH_HEIGHT ** 2 - dr ** 2));
+      dy = Math.max(MIN_ROUND_STEP, Math.sqrt(Math.max(0, STITCH_HEIGHT ** 2 - dr ** 2)));
     }
     rings.push({ round: index, radius: prev.radius + dr, y: prev.y + dy });
   });

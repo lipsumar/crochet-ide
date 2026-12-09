@@ -58,6 +58,38 @@ export function findStitch(keyword: string): StitchDef | undefined {
   return byKeyword.get(keyword.toLowerCase());
 }
 
-export function stitchKeywords(): string[] {
-  return [...byKeyword.keys()];
+
+/**
+ * Start methods: how the first round is made (magic ring, later a chain, …).
+ * A start instruction is written `<id> <count>` alone on round 1, e.g.
+ * `1: cm 6`, and creates `count` stitches of type `stitch`.
+ */
+export interface StartDef {
+  id: string;
+  aliases?: string[];
+  /** French name, shown in the UI. */
+  label: string;
+  /** French description, shown in autocompletion. */
+  description: string;
+  /** Id of the stitch the start creates (from STITCHES). */
+  stitch: string;
+}
+
+export const STARTS: readonly StartDef[] = [
+  {
+    id: "cm",
+    label: "cercle magique",
+    description: "Cercle magique avec N mailles serrées, ex. « cm 6 »",
+    stitch: "ms",
+  },
+];
+
+const startByKeyword = new Map<string, StartDef>();
+for (const def of STARTS) {
+  startByKeyword.set(def.id, def);
+  for (const alias of def.aliases ?? []) startByKeyword.set(alias, def);
+}
+
+export function findStart(keyword: string): StartDef | undefined {
+  return startByKeyword.get(keyword.toLowerCase());
 }

@@ -17,7 +17,9 @@ export interface ProjectStore {
 }
 
 export class LocalProjectStore implements ProjectStore {
-  constructor(private readonly prefix = "crochet-ide:project:") {}
+  // "v2": the pattern syntax gained round numbers and explicit starts in
+  // phase 1 review, so earlier local drafts are not reloaded.
+  constructor(private readonly prefix = "crochet-ide:v2:project:") {}
 
   async load(id: string): Promise<Project | null> {
     const raw = localStorage.getItem(this.prefix + id);

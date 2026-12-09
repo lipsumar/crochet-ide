@@ -35,15 +35,15 @@ export function App() {
     [project],
   );
 
-  const highlightRound = useMemo(() => {
-    const round = analysis.lines[cursorLine]?.round;
-    return round ? analysis.rounds.indexOf(round) : null;
-  }, [analysis, cursorLine]);
+  const highlightRounds = useMemo(
+    () => (analysis.lines[cursorLine]?.rounds ?? []).map((r) => analysis.rounds.indexOf(r)),
+    [analysis, cursorLine],
+  );
 
   const stats = useMemo(() => {
     const diagnostics = analysis.lines.flatMap((l) => l.diagnostics);
     return {
-      rounds: analysis.lines.filter((l) => l.roundNumber !== undefined).length,
+      rounds: analysis.lines.reduce((max, l) => Math.max(max, l.label?.last ?? 0), 0),
       stitches: analysis.rounds.reduce((sum, r) => sum + r.produced, 0),
       errors: diagnostics.filter((d) => d.severity === "error").length,
       warnings: diagnostics.filter((d) => d.severity === "warning").length,
@@ -81,13 +81,14 @@ export function App() {
             <PatternEditor initialValue={project.pattern} onChange={handleChange} onCursorLine={setCursorLine} />
           )}
           <footer className="syntax-help">
-            Un rang par ligne. Points : {STITCHES.map((s) => `${s.id} (${s.label})`).join(", ")}. Répétitions :{" "}
-            <code>(1 ms, 1 aug)*6</code>. Commentaires : <code># …</code>
+            Un rang par ligne, numéroté : <code>3: 6 ms</code>, ou une plage <code>5-10: 30 ms</code>. Départ :{" "}
+            <code>1: cm 6</code> (cercle magique). Points : {STITCHES.map((s) => `${s.id} (${s.label})`).join(", ")}.
+            Répétitions : <code>(1 ms, 1 aug)*6</code>. Commentaires : <code># …</code>
           </footer>
         </section>
         <section className="panel">
           <h2>Aperçu 3D</h2>
-          <Preview rounds={analysis.rounds} highlightRound={highlightRound} />
+          <Preview rounds={analysis.rounds} highlightRounds={highlightRounds} />
         </section>
       </main>
     </div>

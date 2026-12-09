@@ -7,15 +7,17 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { MAGIC_RING, type PlacedStitch, type Shape } from "./shape";
 
 export const STITCH_COLORS: Record<string, string> = {
-  ms: "#8c7a66",
+  ms: "#7a6a58",
   aug: "#2f9e5a",
   dim: "#d9534f",
 };
-const DEFAULT_STITCH_COLOR = "#8c7a66";
+/** Links between neighbours in the same round. */
+export const ROUND_LINK_COLOR = "#2b7a99";
+/** Links from a stitch to the stitch(es) it is worked into. */
+export const PARENT_LINK_COLOR = "#d08a2e";
+export const HIGHLIGHT_COLOR = "#e0218a";
+const DEFAULT_STITCH_COLOR = "#7a6a58";
 const MAGIC_RING_COLOR = "#3b332a";
-const ROUND_LINE_COLOR = "#b9a993";
-const LINK_COLOR = "#d8ccbb";
-const HIGHLIGHT_COLOR = "#3d5af1";
 
 export class PreviewScene {
   private renderer: THREE.WebGLRenderer;
@@ -23,7 +25,7 @@ export class PreviewScene {
   private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
   private controls: OrbitControls;
   private model = new THREE.Group();
-  private highlight: THREE.LineLoop | null = null;
+  private highlight: THREE.Group | null = null;
   private shape: Shape | null = null;
   private resizeObserver: ResizeObserver;
   private frame = 0;
@@ -50,18 +52,18 @@ export class PreviewScene {
     this.resize();
   }
 
-  setShape(shape: Shape, highlightRound: number | null): void {
+  setShape(shape: Shape, highlightRounds: number[]): void {
     const firstContent = !this.hasFramed && shape.stitches.length > 0;
     this.shape = shape;
     this.clearModel();
     if (shape.stitches.length > 0) {
-      this.model.add(buildRoundLines(shape));
-      this.model.add(buildLinks(shape));
+      this.model.add(segments(roundLinks(shape), ROUND_LINK_COLOR, 0.95));
+      this.model.add(segments(parentLinks(shape), PARENT_LINK_COLOR, 0.75));
       this.model.add(buildStitches(shape));
     }
     // Centre the piece vertically around the origin.
     this.model.position.y = -shape.height / 2;
-    this.setHighlight(highlightRound);
+    this.setHighlight(highlightRounds);
     if (firstContent) {
       this.frameModel();
       this.hasFramed = true;
@@ -69,21 +71,32 @@ export class PreviewScene {
     this.requestRender();
   }
 
-  setHighlight(round: number | null): void {
+  /** Outline the given rounds (indices into the shape's rounds) and their links. */
+  setHighlight(rounds: number[]): void {
     if (this.highlight) {
       this.model.remove(this.highlight);
-      this.highlight.geometry.dispose();
-      (this.highlight.material as THREE.Material).dispose();
+      disposeTree(this.highlight);
       this.highlight = null;
     }
-    const stitches = round === null ? [] : (this.shape?.stitches.filter((st) => st.round === round) ?? []);
-    if (stitches.length > 0) {
-      this.highlight = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(stitches.map((st) => new THREE.Vector3(st.x, st.y, st.z))),
-        new THREE.LineBasicMaterial({ color: HIGHLIGHT_COLOR, depthTest: false }),
-      );
-      this.highlight.renderOrder = 1;
-      this.model.add(this.highlight);
+    if (this.shape && rounds.length > 0) {
+      const wanted = new Set(rounds);
+      const stitches = this.shape.stitches.filter((st) => wanted.has(st.round));
+      if (stitches.length > 0) {
+        this.highlight = new THREE.Group();
+        const lines = segments(
+          [...roundLinks(this.shape, wanted), ...parentLinks(this.shape, wanted)],
+          HIGHLIGHT_COLOR,
+          1,
+        );
+        const dots = buildDots(stitches, 0.13, () => HIGHLIGHT_COLOR);
+        // Drawn on top of everything so the current round is never hidden.
+        for (const obj of [lines, dots]) {
+          (obj.material as THREE.Material).depthTest = false;
+          obj.renderOrder = 2;
+          this.highlight.add(obj);
+        }
+        this.model.add(this.highlight);
+      }
     }
     this.requestRender();
   }
@@ -109,13 +122,7 @@ export class PreviewScene {
   private clearModel(): void {
     for (const child of [...this.model.children]) {
       this.model.remove(child);
-      child.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        const mat = mesh.material;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
-      });
+      disposeTree(child);
     }
     this.highlight = null;
   }
@@ -141,11 +148,12 @@ export class PreviewScene {
   }
 }
 
-/** Each round as a closed line through its stitches. */
-function buildRoundLines(shape: Shape): THREE.LineSegments {
+/** Segments between neighbouring stitches of the same round (closed loop). */
+function roundLinks(shape: Shape, only?: Set<number>): number[] {
   const positions: number[] = [];
   const byRound = new Map<number, PlacedStitch[]>();
   for (const st of shape.stitches) {
+    if (only && !only.has(st.round)) continue;
     const list = byRound.get(st.round) ?? [];
     list.push(st);
     byRound.set(st.round, list);
@@ -157,42 +165,68 @@ function buildRoundLines(shape: Shape): THREE.LineSegments {
       positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
     });
   }
-  return segments(positions, ROUND_LINE_COLOR);
+  return positions;
 }
 
-/** Lines from each stitch to the stitch(es) it is worked into. */
-function buildLinks(shape: Shape): THREE.LineSegments {
+/** Segments from each stitch to the stitch(es) it is worked into. */
+function parentLinks(shape: Shape, only?: Set<number>): number[] {
   const positions: number[] = [];
   for (const st of shape.stitches) {
+    if (only && !only.has(st.round)) continue;
     for (const parent of st.parents) {
       const p = parent === MAGIC_RING ? { x: 0, y: 0, z: 0 } : shape.stitches[parent];
       positions.push(st.x, st.y, st.z, p.x, p.y, p.z);
     }
   }
-  return segments(positions, LINK_COLOR);
+  return positions;
 }
 
-function segments(positions: number[], color: string): THREE.LineSegments {
+function segments(positions: number[], color: string, opacity: number): THREE.LineSegments {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color }));
+  const material = new THREE.LineBasicMaterial({
+    color,
+    transparent: opacity < 1,
+    opacity,
+    // Lines never hide each other: the whole graph stays readable.
+    depthWrite: false,
+  });
+  return new THREE.LineSegments(geometry, material);
 }
 
 /** One small sphere per stitch (plus the magic ring centre), instanced. */
-function buildStitches(shape: Shape): THREE.InstancedMesh {
-  const geometry = new THREE.SphereGeometry(0.14, 12, 8);
+function buildStitches(shape: Shape): THREE.Group {
+  const group = new THREE.Group();
+  group.add(buildDots(shape.stitches, 0.1, (st) => STITCH_COLORS[st.type] ?? DEFAULT_STITCH_COLOR));
+  group.add(buildDots([{ x: 0, y: 0, z: 0 }], 0.16, () => MAGIC_RING_COLOR));
+  return group;
+}
+
+function buildDots<T extends { x: number; y: number; z: number }>(
+  points: T[],
+  radius: number,
+  colorOf: (p: T) => string,
+): THREE.InstancedMesh {
+  const geometry = new THREE.SphereGeometry(radius, 12, 8);
   const material = new THREE.MeshStandardMaterial({ roughness: 0.7 });
-  const mesh = new THREE.InstancedMesh(geometry, material, shape.stitches.length + 1);
+  const mesh = new THREE.InstancedMesh(geometry, material, points.length);
   const matrix = new THREE.Matrix4();
   const color = new THREE.Color();
-
-  mesh.setMatrixAt(0, matrix.makeScale(1.6, 1.6, 1.6));
-  mesh.setColorAt(0, color.set(MAGIC_RING_COLOR));
-  shape.stitches.forEach((st, i) => {
-    mesh.setMatrixAt(i + 1, matrix.makeTranslation(st.x, st.y, st.z));
-    mesh.setColorAt(i + 1, color.set(STITCH_COLORS[st.type] ?? DEFAULT_STITCH_COLOR));
+  points.forEach((p, i) => {
+    mesh.setMatrixAt(i, matrix.makeTranslation(p.x, p.y, p.z));
+    mesh.setColorAt(i, color.set(colorOf(p)));
   });
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   return mesh;
+}
+
+function disposeTree(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const mat = mesh.material;
+    if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+    else mat?.dispose();
+  });
 }

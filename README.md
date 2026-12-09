@@ -4,7 +4,7 @@ A notebook for crochet patterns (amigurumi, worked in the round): a text editor
 for the pattern with IDE-like stitch counting, and a live 3D preview of the
 resulting piece. The user interface is in French.
 
-![Editor and 3D preview](docs/screenshots/01-sphere.png)
+![Editor and 3D preview](docs/screenshots/01-ball.png)
 
 ## Running it
 
@@ -21,7 +21,45 @@ The pattern is saved automatically in the browser (localStorage).
 
 ## Pattern syntax
 
-One line = one round. Blank lines and comments are ignored.
+One line = one round (or a range of identical rounds). Every round line starts
+with its number. Blank lines and comments are ignored.
+
+```
+# Boule
+1: cm 6
+2: 6 aug
+3: (1 ms, 1 aug)*6
+4: (2 ms, 1 aug)*6
+5: (3 ms, 1 aug)*6
+6-10: 30 ms          # 5 identical rounds
+11: (3 ms, 1 dim)*6
+12: (2 ms, 1 dim)*6
+13: (1 ms, 1 dim)*6
+14: 6 dim
+```
+
+### Round numbers
+
+- `3:` describes round 3; `5-15:` describes rounds 5 to 15 with the same
+  instructions (they must keep the stitch count unchanged).
+- Numbers start at 1 and follow on with no gaps or overlaps. A missing or
+  repeated round is reported, and the following lines are checked against the
+  numbers as written, so one mistake is reported once and not on every line after it.
+- Pressing Enter at the end of a line starts the next line with the next number.
+
+### Start (round 1)
+
+Round 1 is a start instruction, alone on its line:
+
+| Start  | Meaning                                         |
+| ------ | ----------------------------------------------- |
+| `cm N` | cercle magique (magic ring) with N single crochets |
+
+Starts are defined in `STARTS` (`src/pattern/stitches.ts`), so others (e.g. a
+chain start) can be added later. A start is only allowed in round 1, and
+round 1 must be a start.
+
+### Stitches
 
 | Stitch | Meaning                                   | Uses | Makes |
 | ------ | ----------------------------------------- | ---- | ----- |
@@ -36,28 +74,13 @@ One line = one round. Blank lines and comments are ignored.
 - **Comments** start with `#` and run to the end of the line.
 - Keywords are case-insensitive; whitespace doesn't matter.
 
-Example (a ball):
-
-```
-# Boule — dans un cercle magique
-6 ms
-6 aug
-(1 ms, 1 aug)*6
-(2 ms, 1 aug)*6
-30 ms            # repeat as needed
-(2 ms, 1 dim)*6
-(1 ms, 1 dim)*6
-6 dim
-```
-
 ### What the editor checks
 
-- Each line shows the stitch count it ends with (`→ 18`), and the round number
-  in the gutter (`R3`).
-- The first round is worked into a magic ring. Every following round must use
-  exactly as many stitches as the previous round has: `(1 ms, 1 aug)*5` after a
-  round of 12 is flagged as `→ 15 (10/12)` with an explanation.
-- Syntax errors are shown inline, in French, at the faulty position.
+- Each line shows the stitch count it ends with (`→ 18`), and `×5` for a range.
+- Every round after the start must use exactly as many stitches as the
+  previous round has: `(1 ms, 1 aug)*5` after a round of 12 is flagged as
+  `→ 15 (10/12)` with an explanation.
+- Syntax and numbering errors are shown inline, in French, at the faulty position.
 
 ## Project layout
 
@@ -75,15 +98,21 @@ src/storage/   ProjectStore interface; localStorage implementation for now.
 
 ## How the 3D preview is built
 
-The preview shows the structure, not a realistic piece. Each stitch is a dot,
-coloured by type (aug in green, dim in red). A line runs around each round, and
-each stitch is linked to the stitch(es) of the previous round it is worked
-into, so an `aug` shows as a fork and a `dim` as a join. Round 1 is linked to
-the magic ring at the centre. The round under the editor cursor is outlined.
+The preview shows the structure of the piece as a graph, not a realistic
+rendering:
+
+- each stitch is a dot, coloured by type (aug in green, dim in red), and the
+  start (magic ring) is the dark dot at the centre;
+- **blue** lines link neighbouring stitches of the same round;
+- **orange** lines link each stitch to the stitch(es) of the previous round it
+  is worked into, so an `aug` shows as a fork and a `dim` as a join;
+- the round(s) of the line under the editor cursor are drawn in **pink** on top
+  of everything.
 
 Geometry: a stitch is 1 unit tall and π/3 wide, so a round of *n* stitches has
-a radius of *n*/6 and adding 6 stitches per round makes a flat disc, a constant
-count a tube, and decreases close it back up.
+a radius of *n*/6. Each round is lifted by at least 0.45, so parts that would
+be flat (a 6-per-round increase disc) become shallow cones: no two rounds overlap
+and no link is hidden. A constant count makes a tube; decreases close it up.
 
 ## Technical choices
 

@@ -6,10 +6,10 @@
 import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { linter, type Diagnostic } from "@codemirror/lint";
-import { StateField, type EditorState, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, gutter, GutterMarker, WidgetType, type DecorationSet } from "@codemirror/view";
+import { Prec, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { analyzePattern, findStitch, STITCHES, type LineAnalysis, type PatternAnalysis } from "../pattern";
+import { analyzePattern, findStart, findStitch, STARTS, STITCHES, type LineAnalysis, type PatternAnalysis } from "../pattern";
 
 // --- Analysis, recomputed once per document change --------------------------
 
@@ -23,6 +23,7 @@ export const analysisField = StateField.define<PatternAnalysis>({
 const patternLanguage = StreamLanguage.define<null>({
   name: "crochet",
   token(stream) {
+    if (stream.sol() && stream.match(/^\s*[0-9]+\s*(?:[-–]\s*[0-9]+\s*)?:/)) return "labelName";
     if (stream.eatSpace()) return null;
     if (stream.match("#")) {
       stream.skipToEnd();
@@ -30,7 +31,7 @@ const patternLanguage = StreamLanguage.define<null>({
     }
     if (stream.match(/^[0-9]+/)) return "number";
     const word = stream.match(/^[\p{L}][\p{L}0-9_-]*/u) as RegExpMatchArray | null;
-    if (word) return findStitch(word[0]) ? "keyword" : "invalid";
+    if (word) return findStitch(word[0]) ? "keyword" : findStart(word[0]) ? "atom" : "invalid";
     if (stream.match(/^[()]/)) return "paren";
     if (stream.match(/^[*×]/)) return "operator";
     stream.next();
@@ -40,6 +41,8 @@ const patternLanguage = StreamLanguage.define<null>({
 
 const highlightStyle = HighlightStyle.define([
   { tag: tags.keyword, color: "#8a3ffc", fontWeight: "600" },
+  { tag: tags.atom, color: "#c0398b", fontWeight: "600" },
+  { tag: tags.labelName, color: "#9a8f80", fontWeight: "600" },
   { tag: tags.number, color: "#0f7b6c" },
   { tag: tags.operator, color: "#b5560b", fontWeight: "600" },
   { tag: tags.paren, color: "#6b6b6b" },
@@ -77,17 +80,24 @@ function widgetFor(info: LineAnalysis): CountWidget | null {
     const message = info.diagnostics[0]?.message ?? "Ligne invalide";
     return new CountWidget(`✕ ${message}`, "error", message);
   }
-  if (info.kind !== "round" || !info.round) return null;
-  const { round, expected } = info;
-  const mismatch = expected !== undefined && round.consumed !== expected;
-  const detail =
-    expected === undefined
-      ? `Rang ${round.number} : ${round.produced} mailles`
-      : `Rang ${round.number} : ${round.consumed} mailles utilisées sur ${expected}, ${round.produced} mailles obtenues`;
+  const first = info.rounds[0];
+  if (info.kind !== "round" || !first) return null;
+  const { expected, rounds, diagnostics } = info;
+  const mismatch = expected !== undefined && first.consumed !== expected;
+  const times = rounds.length > 1 ? `  ×${rounds.length}` : "";
+  const name =
+    rounds.length > 1 ? `Rangs ${first.number} à ${rounds[rounds.length - 1].number}` : `Rang ${first.number}`;
+  const detail = first.start
+    ? `${name} : ${first.start.label}, ${first.produced} mailles`
+    : expected === undefined
+      ? `${name} : ${first.produced} mailles`
+      : `${name} : ${first.consumed} mailles utilisées sur ${expected}, ${first.produced} mailles obtenues`;
+  const hasError = diagnostics.some((d) => d.severity === "error");
+  const tone = hasError ? "error" : mismatch || diagnostics.length > 0 ? "warning" : "ok";
   return new CountWidget(
-    mismatch ? `→ ${round.produced}  (${round.consumed}/${expected})` : `→ ${round.produced}`,
-    mismatch ? "warning" : "ok",
-    detail,
+    (mismatch ? `→ ${first.produced}  (${first.consumed}/${expected})` : `→ ${first.produced}`) + times,
+    tone,
+    [detail, ...diagnostics.map((d) => d.message)].join("\n"),
   );
 }
 
@@ -109,29 +119,42 @@ const countField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-// --- Round numbers in the gutter (crocheters count rounds, not lines) -------
+// --- Enter continues the numbering ------------------------------------------
 
-class RoundMarker extends GutterMarker {
-  constructor(private readonly label: string) {
-    super();
+/** Number to write on a new line inserted after `lineIndex` (0-based). */
+export function nextRoundNumber(analysis: PatternAnalysis, lineIndex: number): number {
+  for (let i = lineIndex; i >= 0; i--) {
+    const label = analysis.lines[i]?.label;
+    if (label) return label.last + 1;
   }
-  eq(other: RoundMarker) {
-    return other.label === this.label;
-  }
-  toDOM() {
-    return document.createTextNode(this.label);
-  }
+  return 1;
 }
 
-const roundGutter = gutter({
-  class: "cm-round-gutter",
-  lineMarker(view, line) {
-    const info = view.state.field(analysisField).lines[view.state.doc.lineAt(line.from).number - 1];
-    return info?.roundNumber ? new RoundMarker(`R${info.roundNumber}`) : null;
-  },
-  lineMarkerChange: (update) => update.docChanged,
-  initialSpacer: () => new RoundMarker("R99"),
-});
+const continueNumbering = Prec.high(
+  keymap.of([
+    {
+      key: "Enter",
+      run(view) {
+        const { state } = view;
+        const sel = state.selection.main;
+        if (!sel.empty) return false;
+        const line = state.doc.lineAt(sel.head);
+        // Only at the end of a line, so Enter still splits lines normally.
+        if (sel.head !== line.to) return false;
+        const analysis = state.field(analysisField);
+        if (line.text.trim() === "" && !analysis.lines.slice(0, line.number).some((l) => l.label)) return false;
+        const prefix = `${nextRoundNumber(analysis, line.number - 1)}: `;
+        view.dispatch({
+          changes: { from: sel.head, insert: "\n" + prefix },
+          selection: { anchor: sel.head + 1 + prefix.length },
+          scrollIntoView: true,
+          userEvent: "input",
+        });
+        return true;
+      },
+    },
+  ]),
+);
 
 // --- Diagnostics ------------------------------------------------------------
 
@@ -164,12 +187,10 @@ function stitchCompletions(context: CompletionContext) {
   if (line.text.slice(0, context.pos - line.from).includes("#")) return null;
   return {
     from: word.from,
-    options: STITCHES.map((s) => ({
-      label: s.id,
-      detail: s.label,
-      info: s.description,
-      type: "keyword",
-    })),
+    options: [
+      ...STITCHES.map((s) => ({ label: s.id, detail: s.label, info: s.description, type: "keyword" })),
+      ...STARTS.map((s) => ({ label: s.id, detail: s.label, info: s.description, type: "constant" })),
+    ],
     validFor: /^[\p{L}]*$/u,
   };
 }
@@ -179,11 +200,10 @@ function stitchCompletions(context: CompletionContext) {
 const theme = EditorView.theme({
   "&": { height: "100%", fontSize: "15px" },
   ".cm-scroller": { fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, monospace", lineHeight: "1.7" },
-  ".cm-content": { padding: "12px 0" },
+  ".cm-content": { padding: "12px 4px" },
   ".cm-gutters": { background: "transparent", border: "none", color: "#b3a796" },
   ".cm-activeLine": { background: "rgba(61, 90, 241, 0.06)" },
   ".cm-activeLineGutter": { background: "transparent", color: "#3d5af1" },
-  ".cm-round-gutter .cm-gutterElement": { padding: "0 10px 0 6px", fontSize: "12px", color: "#9a8f80" },
   ".cm-stitch-count": {
     marginLeft: "1.5em",
     padding: "1px 8px",
@@ -203,7 +223,7 @@ export function crochetPattern(): Extension {
     patternLanguage,
     syntaxHighlighting(highlightStyle),
     countField,
-    roundGutter,
+    continueNumbering,
     patternLinter,
     autocompletion({ override: [stitchCompletions] }),
     theme,
