@@ -2,12 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
-      # TEMPORARY: publish the PR branch before it is merged (workflows only
-      # appear in the Actions tab once they exist on main). Remove this line
-      # after merging.
-      - phase-1-editor-preview
+    branches: [main]
   # Manual run, from any branch (Actions tab → "Run workflow").
   workflow_dispatch:
 
