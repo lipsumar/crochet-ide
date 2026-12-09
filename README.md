@@ -8,6 +8,8 @@ resulting piece. The user interface is in French.
 | --- | --- |
 | ![Structure view](docs/screenshots/01-ball.png) | ![Realistic view](docs/screenshots/04-ball-realistic.png) |
 
+Try it online: https://lipsumar.github.io/crochet-ide/
+
 ## Running it
 
 Requires Node.js 20+.
@@ -17,7 +19,15 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # unit tests (Vitest)
 npm run build      # type-check + production build in dist/
+npm run preview    # serve the build at http://localhost:4173/crochet-ide/
 ```
+
+### Deployment
+
+The site is published on GitHub Pages by `.github/workflows/pages.yml`. It
+runs on every push to `main`, and it can also be run by hand from the Actions
+tab ("Run workflow"). Production builds use the base path `/crochet-ide/`; set
+`BASE_PATH=/` to build for a domain root (e.g. a future self-hosted server).
 
 The pattern is saved automatically in the browser (localStorage). The
 **Exemples** menu loads ready-made patterns (ball, egg, cone, cup, bowl,

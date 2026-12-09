@@ -16,3 +16,5 @@ Crochet pattern notebook: text editor with stitch counting + live 3D preview.
   (auth + DB, to be hosted on "lipsumario") can replace localStorage without UI changes.
 - Run `npm test` and `npm run build` before committing.
 - Git: work on branches and open PRs against `main`; never push to `main` directly.
+- Deployment: GitHub Pages via `.github/workflows/pages.yml` (push to `main` or manual run). The Vite `base`
+  is `/crochet-ide/` for build/preview, `/` for dev; `BASE_PATH` overrides it.
