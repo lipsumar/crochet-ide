@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzePattern } from "../pattern";
 import { buildShape } from "../preview/shape";
-import { buildStitchGraph, DEFAULT_WIDTH_RATIO, type StitchGraph } from "./graph";
+import { buildStitchGraph, DEFAULT_WIDTH_RATIO, effectiveCounts, type StitchGraph } from "./graph";
 import { Simulation, type SimulationOptions } from "./simulation";
 
 const PATTERNS = {
@@ -10,7 +10,22 @@ const PATTERNS = {
   disc: "1: cm 6\n2: 6 aug\n3: (1 ms, 1 aug)*6\n4: (2 ms, 1 aug)*6\n5: (3 ms, 1 aug)*6",
   ruffle: "1: cm 6\n2: 6 aug\n3: 12 aug\n4: 24 aug",
   tube: "1: cm 6\n2: 6 aug\n3: (1 ms, 1 aug)*6\n4-15: 18 ms",
+  // Increases every other round (as in the "Cône" example).
+  cone: "1: cm 6\n2: (1 ms, 1 aug)*3\n3: 9 ms\n4: (2 ms, 1 aug)*3\n5: 12 ms\n6: (3 ms, 1 aug)*3\n7: 15 ms\n8: (4 ms, 1 aug)*3\n9: 18 ms\n10: (5 ms, 1 aug)*3\n11: 21 ms\n12: (6 ms, 1 aug)*3",
 };
+
+/** Mean radius of each round around its own centre. */
+function roundRadii(sim: Simulation): number[] {
+  const x = sim.positions;
+  return sim.graph.rounds.map(({ start, end }) => {
+    const n = end - start;
+    const c = [0, 0, 0];
+    for (let p = start; p < end; p++) for (let k = 0; k < 3; k++) c[k] += x[p * 3 + k] / n;
+    let r = 0;
+    for (let p = start; p < end; p++) r += Math.hypot(x[p * 3] - c[0], x[p * 3 + 1] - c[1], x[p * 3 + 2] - c[2]) / n;
+    return r;
+  });
+}
 
 const graphOf = (text: string) => buildStitchGraph(buildShape(analyzePattern(text).rounds));
 
@@ -63,15 +78,25 @@ describe("buildStitchGraph", () => {
   });
 
   it("gives leaning links (aug/dim) a longer rest length than straight ones", () => {
-    // Round 2: 6 ms straight above round 1. Round 3: 6 aug. Round 4: 6 dim.
-    const g = graphOf("1: cm 6\n2: 6 ms\n3: 6 aug\n4: 6 dim");
-    const rests = (from: number, to: number) =>
-      g.constraints.filter((c) => c.kind === "parent" && c.a >= from && c.a < to).map((c) => c.rest);
-    for (const r of rests(7, 13)) expect(r).toBeCloseTo(1);
-    expect(rests(13, 25)).toHaveLength(12);
-    for (const r of rests(13, 25)) expect(r).toBeGreaterThan(1.05);
-    expect(rests(25, 31)).toHaveLength(12); // two parents per dim
-    for (const r of rests(25, 31)) expect(r).toBeGreaterThan(1.05);
+    // Rounds 2–4: 6 ms straight up. Round 5: 6 aug. Rounds 6–8: 12 ms. Round 9: 6 dim.
+    // (Rounds next to a count change have smoothed rest lengths, see effectiveCounts.)
+    const g = graphOf("1: cm 6\n2-4: 6 ms\n5: 6 aug\n6-8: 12 ms\n9: 6 dim\n10-12: 6 ms");
+    const rests = (round: number) => {
+      const { start, end } = g.rounds[round - 1];
+      return g.constraints.filter((c) => c.kind === "parent" && c.a >= start && c.a < end).map((c) => c.rest);
+    };
+    for (const r of rests(3)) expect(r).toBeCloseTo(1);
+    for (const r of rests(7)) expect(r).toBeCloseTo(1);
+    expect(rests(5)).toHaveLength(12);
+    for (const r of rests(5)) expect(r).toBeGreaterThan(1.05);
+    expect(rests(9)).toHaveLength(12); // two parents per dim
+    for (const r of rests(9)) expect(r).toBeGreaterThan(1.05);
+  });
+
+  it("smooths the effective stitch counts without changing steady progressions", () => {
+    expect(effectiveCounts([6, 9, 9, 12, 12, 15])).toEqual([6, 8.25, 9.75, 11.25, 12.75, 15]);
+    expect(effectiveCounts([6, 12, 18, 24, 30])).toEqual([6, 12, 18, 24, 30]);
+    expect(effectiveCounts([18, 18, 18])).toEqual([18, 18, 18]);
   });
 
   it("takes rest lengths from the natural geometry and the stitch ratio", () => {
@@ -185,5 +210,18 @@ describe("Simulation", () => {
     // 12 straight rounds on top of a small base.
     expect(height).toBeGreaterThan(12);
     expect(height / width).toBeGreaterThan(1.8);
+  });
+
+  it("gives a cone with increases every other round a smooth profile, not a staircase", () => {
+    for (const stuffing of [false, true]) {
+      const { sim } = settle(PATTERNS.cone, { stuffing });
+      const r = roundRadii(sim);
+      // Skip the start and the last round (an open edge keeps its own count).
+      const steps = r.slice(2, -1).map((v, i) => v - r[i + 1]);
+      const mean = steps.reduce((a, b) => a + b) / steps.length;
+      // Exact counts make steps alternate ≈ 0 / 0.5; smoothed, they are even.
+      expect(mean).toBeGreaterThan(0.2);
+      for (const d of steps) expect(Math.abs(d - mean)).toBeLessThan(0.35 * mean);
+    }
   });
 });

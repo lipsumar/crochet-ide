@@ -156,6 +156,18 @@ shorter in blue). The simulation uses position-based dynamics:
     natural layout, so increases and decreases lean sideways;
   - round 1 and the centre: the radius of round 1.
   Links are slightly elastic (stiffness 0.3), so stuffing can stretch them a little.
+- **Smoothed round lengths**: each round's rest circumference uses an
+  *effective* stitch count, ¼ of the previous round + ½ of its own + ¼ of the
+  next one, rather than its exact count. With exact counts, a plain round is as
+  long as the round below, so it has to go straight up, while an increase round
+  slants outwards. A cone with increases every other round then comes out as a
+  staircase. Real yarn stretches enough to share each increase with the
+  neighbouring rounds, and real cones are smooth. The filter leaves any steady
+  rate of increase unchanged: flat discs, the increase part of a ball, tubes.
+  It turns alternating rounds (9, 9, 12, 12, …) into an even progression
+  (8.25, 9.75, 11.25, 12.75, …), keeps the average size, and only slightly
+  rounds real corners, where increases stop. The stitches stretch or shrink by
+  less than 10% compared with their nominal size. There is no setting for it.
 - **Bending resistance**: weak constraints between second neighbours (along a
   round) and between a stitch and its grandparent (across rounds).
 - **Stuffing**: long-range distances through the fabric. For pairs of
@@ -193,9 +205,17 @@ second) and it never blocks typing. It restarts when the pattern or a setting
 changes. Sanity checks in `src/sim/*.test.ts`: a ball pattern comes out round,
 stuffing inflates and rounds it, a flat circle stays flat even when stuffed,
 a circle with too many increases ruffles (as in real crochet), a cylinder
-stays a tube, nothing spins, and tension is measured against rest lengths.
+stays a tube, a cone with increases every other round has an even profile,
+nothing spins, and tension is measured against rest lengths.
 
 ![A circle with too many increases ruffles](docs/screenshots/05-ruffle.png)
+
+Smoothed round lengths, before and after (cone with increases every other
+round; Emmanuel's cone; the ball is unaffected):
+
+![Cone, Fil, before/after](docs/screenshots/10-cone-fil-avant-apres.png)
+![Emmanuel's cone, Surface, before/after](docs/screenshots/15-emmanuel-surface-avant-apres.png)
+![Ball, before/after: unchanged](docs/screenshots/12-ball-unchanged.png)
 
 ## Technical choices
 
