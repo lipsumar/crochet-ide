@@ -8,7 +8,9 @@ Crochet pattern notebook: text editor with stitch counting + live 3D preview.
   New stitches (and start methods like `cm`) are added in `src/pattern/stitches.ts` only.
 - Pattern syntax: every round line starts with its number (`3:` or a range `5-15:`); round 1 is an
   explicit start instruction (`1: cm 6`), never implicit.
-- The 3D preview is a structure graph (stitches + same-round and parent links), deliberately not realistic.
+- The 3D preview has two views: "Structure" (stitch graph, deliberately not realistic) and "Réaliste"
+  (position-based dynamics in `src/sim/`, main thread with a per-frame budget; no web worker needed so far).
+  Keep `src/sim/` free of DOM/three.js so it stays unit-testable.
 - Persistence goes through the async `ProjectStore` interface (`src/storage/`) so a server API
   (auth + DB, to be hosted on "lipsumario") can replace localStorage without UI changes.
 - Run `npm test` and `npm run build` before committing.

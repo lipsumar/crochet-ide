@@ -4,7 +4,9 @@ A notebook for crochet patterns (amigurumi, worked in the round): a text editor
 for the pattern with IDE-like stitch counting, and a live 3D preview of the
 resulting piece. The user interface is in French.
 
-![Editor and 3D preview](docs/screenshots/01-ball.png)
+| Structure | Réaliste |
+| --- | --- |
+| ![Structure view](docs/screenshots/01-ball.png) | ![Realistic view](docs/screenshots/04-ball-realistic.png) |
 
 ## Running it
 
@@ -91,15 +93,21 @@ src/pattern/   Parser, stitch counting and round checks. Pure TypeScript, no
                highlighting, completion and preview all pick it up.
 src/editor/    CodeMirror 6 integration (highlighting, count annotations,
                diagnostics, autocompletion).
-src/preview/   3D preview: shape.ts builds the geometry (pure, tested),
-               scene.ts renders it with three.js.
+src/preview/   3D preview: shape.ts builds the structural layout (pure,
+               tested), scene.ts renders it with three.js, realistic.ts
+               renders the simulated surface.
+src/sim/       Physical model: graph.ts (particles, constraints, surface) and
+               simulation.ts (position-based dynamics). Pure, tested.
 src/storage/   ProjectStore interface; localStorage implementation for now.
 ```
 
-## How the 3D preview is built
+## 3D preview
 
-The preview shows the structure of the piece as a graph, not a realistic
-rendering:
+Two views, switched with the **Structure / Réaliste** toggle in the preview.
+
+### Structure
+
+The stitch graph, not a realistic rendering:
 
 - each stitch is a dot, coloured by type (aug in green, dim in red), and the
   start (magic ring) is the dark dot at the centre;
@@ -113,6 +121,39 @@ Geometry: a stitch is 1 unit tall and π/3 wide, so a round of *n* stitches has
 a radius of *n*/6. Each round is lifted by at least 0.45, so parts that would
 be flat (a 6-per-round increase disc) become shallow cones: no two rounds overlap
 and no link is hidden. A constant count makes a tube; decreases close it up.
+
+### Réaliste
+
+A physics simulation of the same graph (`src/sim/`), shown as a smooth surface
+with the rounds as faint ridges. It uses position-based dynamics:
+
+- **Particles**: one per stitch, plus the centre of the magic ring, which is pinned.
+- **Distance constraints** with a rest length:
+  - neighbours in a round: one stitch width;
+  - a stitch and the stitch it is worked into: one stitch height, or the
+    diagonal √(h² + (w/2)²) for the leaning links of increases and decreases;
+  - round 1 and the centre: the radius of round 1.
+  Links are slightly elastic (stiffness 0.3), so stuffing can stretch them a little.
+- **Bending resistance**: weak constraints between second neighbours (along a
+  round) and between a stitch and its grandparent (across rounds).
+- **Stuffing**: pressure along the surface normals, scaled by how closed the
+  piece is (last round compared to the widest one). An open disc or tube can't
+  hold stuffing; a ball can. It can be switched off and its amount adjusted.
+- **Gravity**: off by default; can be switched on.
+- **Stitch proportions**: a single crochet is roughly square (width/height = 1);
+  adjustable with a slider.
+
+The surface is triangulated from the graph itself, round by round. Each band
+between two rounds follows the real parent links.
+
+The simulation starts from the structure layout and runs in the animation loop
+within an 8 ms budget per frame, so you see it settle (usually in well under a
+second) and it never blocks typing. It restarts when the pattern or a setting
+changes. Sanity checks in `src/sim/sim.test.ts`: a ball pattern comes out
+round, a flat circle stays flat, a circle with too many increases ruffles
+(as in real crochet), and a cylinder stays a tube.
+
+![A circle with too many increases ruffles](docs/screenshots/05-ruffle.png)
 
 ## Technical choices
 

@@ -4,7 +4,10 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RealisticView, type RealisticOptions } from "./realistic";
 import { MAGIC_RING, type PlacedStitch, type Shape } from "./shape";
+
+export type PreviewMode = "structure" | "realistic";
 
 export const STITCH_COLORS: Record<string, string> = {
   ms: "#7a6a58",
@@ -30,8 +33,19 @@ export class PreviewScene {
   private resizeObserver: ResizeObserver;
   private frame = 0;
   private hasFramed = false;
+  private mode: PreviewMode = "structure";
+  private realistic: RealisticView;
+  private realisticRoot = new THREE.Group();
+  /** The realistic view is rebuilt lazily, only while it is shown. */
+  private realisticStale = true;
 
-  constructor(private container: HTMLElement) {
+  constructor(
+    private container: HTMLElement,
+    realisticOptions: RealisticOptions = {},
+  ) {
+    this.realistic = new RealisticView(realisticOptions);
+    this.realisticRoot.add(this.realistic.group);
+    this.realisticRoot.visible = false;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor("#f6f1ea");
@@ -42,6 +56,7 @@ export class PreviewScene {
     sun.position.set(5, 10, 7);
     this.scene.add(sun);
     this.scene.add(this.model);
+    this.scene.add(this.realisticRoot);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -64,6 +79,8 @@ export class PreviewScene {
     // Centre the piece vertically around the origin.
     this.model.position.y = -shape.height / 2;
     this.setHighlight(highlightRounds);
+    this.realisticStale = true;
+    this.syncRealistic();
     if (firstContent) {
       this.frameModel();
       this.hasFramed = true;
@@ -71,8 +88,35 @@ export class PreviewScene {
     this.requestRender();
   }
 
+  setMode(mode: PreviewMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.model.visible = mode === "structure";
+    this.realisticRoot.visible = mode === "realistic";
+    this.syncRealistic();
+    this.frameModel();
+  }
+
+  setRealisticOptions(options: RealisticOptions): void {
+    if (this.realistic.setOptions(options)) this.realisticStale = true;
+    this.syncRealistic();
+    this.requestRender();
+  }
+
+  private syncRealistic(): void {
+    if (this.mode !== "realistic" || !this.realisticStale || !this.shape) return;
+    this.realisticStale = false;
+    this.realistic.setShape(this.shape);
+    this.realistic.setHighlight(this.highlightRounds);
+    this.requestRender();
+  }
+
+  private highlightRounds: number[] = [];
+
   /** Outline the given rounds (indices into the shape's rounds) and their links. */
   setHighlight(rounds: number[]): void {
+    this.highlightRounds = rounds;
+    this.realistic.setHighlight(rounds);
     if (this.highlight) {
       this.model.remove(this.highlight);
       disposeTree(this.highlight);
@@ -103,7 +147,10 @@ export class PreviewScene {
 
   /** Point the camera at the whole piece. */
   frameModel(): void {
-    const size = Math.max(this.shape?.height ?? 0, (this.shape?.maxRadius ?? 0) * 2, 4);
+    const size =
+      this.mode === "realistic"
+        ? Math.max(this.realistic.size(), 4)
+        : Math.max(this.shape?.height ?? 0, (this.shape?.maxRadius ?? 0) * 2, 4);
     this.camera.position.set(size * 1.1, size * 0.9, size * 1.6);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
@@ -115,6 +162,7 @@ export class PreviewScene {
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.clearModel();
+    this.realistic.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -141,9 +189,13 @@ export class PreviewScene {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      const moved = this.controls.update();
+      let moving = this.controls.update();
+      if (this.mode === "realistic") {
+        moving = this.realistic.tick() || moving;
+        this.realisticRoot.position.copy(this.realistic.center()).negate();
+      }
       this.renderer.render(this.scene, this.camera);
-      if (moved) this.requestRender();
+      if (moving) this.requestRender();
     });
   }
 }

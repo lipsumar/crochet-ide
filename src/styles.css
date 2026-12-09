@@ -104,3 +104,25 @@ html, body, #root { height: 100%; margin: 0; }
   border-radius: 8px; padding: 5px 10px; cursor: pointer;
 }
 .preview-reset:hover { border-color: var(--accent); color: var(--accent); }
+
+.preview-modes {
+  position: absolute; top: 12px; right: 12px;
+  display: flex; padding: 3px; gap: 2px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+}
+.preview-modes button {
+  font: inherit; font-size: 12px; color: var(--muted);
+  border: 0; background: transparent; border-radius: 6px; padding: 4px 12px; cursor: pointer;
+}
+.preview-modes button.active { background: var(--accent); color: white; }
+.preview-options {
+  position: absolute; top: 12px; left: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+  font-size: 12px; color: var(--text);
+  background: rgba(255, 253, 249, 0.9); padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.preview-options label { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.preview-options label.disabled { color: var(--muted); }
+.preview-options input[type="range"] { width: 110px; accent-color: var(--accent); }
+.preview-options input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
