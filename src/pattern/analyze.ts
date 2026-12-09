@@ -22,7 +22,10 @@ export interface LineDiagnostic {
 }
 
 export interface Round {
-  /** 1-based round number (blank/comment lines are not rounds). */
+  /**
+   * 1-based round number. Blank/comment lines are not rounds; invalid lines
+   * are (they keep their number so later rounds don't shift while typing).
+   */
   number: number;
   /** 0-based index of the source line. */
   line: number;
@@ -38,6 +41,8 @@ export interface LineAnalysis {
   /** 0-based line index. */
   line: number;
   kind: "blank" | "round" | "error";
+  /** Round number, for "round" and "error" lines. */
+  roundNumber?: number;
   /** Present when kind === "round". */
   round?: Round;
   /** Stitch count of the previous round, when known. */
@@ -104,6 +109,7 @@ export function analyzePattern(text: string): PatternAnalysis {
   // Stitch count of the previous round; undefined when it could not be parsed.
   let previous: number | undefined;
   let isFirstRound = true;
+  let roundNumber = 0;
 
   sourceLines.forEach((source, line) => {
     const result = analyzeLine(source);
@@ -111,11 +117,13 @@ export function analyzePattern(text: string): PatternAnalysis {
       lines.push({ line, kind: "blank", diagnostics: [] });
       return;
     }
+    roundNumber++;
     if (result.kind === "error") {
       const { error } = result;
       lines.push({
         line,
         kind: "error",
+        roundNumber,
         diagnostics: [{ from: error.from, to: error.to, severity: "error", message: error.message }],
       });
       previous = undefined;
@@ -124,7 +132,7 @@ export function analyzePattern(text: string): PatternAnalysis {
     }
 
     const round: Round = {
-      number: rounds.length + 1,
+      number: roundNumber,
       line,
       stitches: result.stitches,
       consumed: result.consumed,
@@ -146,7 +154,7 @@ export function analyzePattern(text: string): PatternAnalysis {
       });
     }
     rounds.push(round);
-    lines.push({ line, kind: "round", round, expected, diagnostics });
+    lines.push({ line, kind: "round", roundNumber, round, expected, diagnostics });
     previous = round.produced;
     isFirstRound = false;
   });

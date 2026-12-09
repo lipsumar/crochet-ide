@@ -185,7 +185,9 @@ describe("analyzePattern", () => {
     expect(lines[2].expected).toBeUndefined();
     expect(lines[2].diagnostics).toEqual([]);
     expect(lines[3].expected).toBe(42);
-    expect(rounds.map((r) => r.number)).toEqual([1, 2, 3]);
+    // The invalid line keeps its round number; it is just not drawn.
+    expect(lines[1].roundNumber).toBe(2);
+    expect(rounds.map((r) => r.number)).toEqual([1, 3, 4]);
   });
 
   it("handles an empty pattern", () => {
