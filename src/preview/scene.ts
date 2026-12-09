@@ -4,15 +4,17 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Shape } from "./shape";
+import { MAGIC_RING, type PlacedStitch, type Shape } from "./shape";
 
 export const STITCH_COLORS: Record<string, string> = {
-  ms: "#e8d9c4",
-  aug: "#7fb77e",
-  dim: "#e07a5f",
+  ms: "#8c7a66",
+  aug: "#2f9e5a",
+  dim: "#d9534f",
 };
-const DEFAULT_STITCH_COLOR = "#c9b8a6";
-const BODY_COLOR = "#cdb9a0";
+const DEFAULT_STITCH_COLOR = "#8c7a66";
+const MAGIC_RING_COLOR = "#3b332a";
+const ROUND_LINE_COLOR = "#b9a993";
+const LINK_COLOR = "#d8ccbb";
 const HIGHLIGHT_COLOR = "#3d5af1";
 
 export class PreviewScene {
@@ -53,7 +55,8 @@ export class PreviewScene {
     this.shape = shape;
     this.clearModel();
     if (shape.stitches.length > 0) {
-      this.model.add(buildBody(shape));
+      this.model.add(buildRoundLines(shape));
+      this.model.add(buildLinks(shape));
       this.model.add(buildStitches(shape));
     }
     // Centre the piece vertically around the origin.
@@ -73,16 +76,10 @@ export class PreviewScene {
       (this.highlight.material as THREE.Material).dispose();
       this.highlight = null;
     }
-    const ring = round === null ? undefined : this.shape?.rings.find((r) => r.round === round);
-    if (ring) {
-      const points: THREE.Vector3[] = [];
-      const radius = ring.radius + 0.12;
-      for (let i = 0; i < 96; i++) {
-        const a = (i / 96) * Math.PI * 2;
-        points.push(new THREE.Vector3(Math.cos(a) * radius, ring.y, Math.sin(a) * radius));
-      }
+    const stitches = round === null ? [] : (this.shape?.stitches.filter((st) => st.round === round) ?? []);
+    if (stitches.length > 0) {
       this.highlight = new THREE.LineLoop(
-        new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.BufferGeometry().setFromPoints(stitches.map((st) => new THREE.Vector3(st.x, st.y, st.z))),
         new THREE.LineBasicMaterial({ color: HIGHLIGHT_COLOR, depthTest: false }),
       );
       this.highlight.renderOrder = 1;
@@ -144,60 +141,56 @@ export class PreviewScene {
   }
 }
 
-/** Smooth surface of revolution under the stitches, slightly inset. */
-function buildBody(shape: Shape): THREE.Mesh {
-  const inset = 0.18;
-  const points = shape.rings.map((ring, i) => {
-    // Inset along the profile normal so the body sits under the stitch bumps.
-    const prev = shape.rings[Math.max(0, i - 1)];
-    const next = shape.rings[Math.min(shape.rings.length - 1, i + 1)];
-    const dr = next.radius - prev.radius;
-    const dy = next.y - prev.y;
-    const len = Math.hypot(dr, dy) || 1;
-    const nr = dy / len;
-    const ny = -dr / len;
-    return new THREE.Vector2(Math.max(0, ring.radius - nr * inset), ring.y - ny * inset);
-  });
-  const geometry = new THREE.LatheGeometry(points, 64);
-  const material = new THREE.MeshStandardMaterial({
-    color: BODY_COLOR,
-    roughness: 0.95,
-    side: THREE.DoubleSide,
-  });
-  return new THREE.Mesh(geometry, material);
+/** Each round as a closed line through its stitches. */
+function buildRoundLines(shape: Shape): THREE.LineSegments {
+  const positions: number[] = [];
+  const byRound = new Map<number, PlacedStitch[]>();
+  for (const st of shape.stitches) {
+    const list = byRound.get(st.round) ?? [];
+    list.push(st);
+    byRound.set(st.round, list);
+  }
+  for (const list of byRound.values()) {
+    if (list.length < 2) continue;
+    list.forEach((a, i) => {
+      const b = list[(i + 1) % list.length];
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    });
+  }
+  return segments(positions, ROUND_LINE_COLOR);
 }
 
-/** One flattened ellipsoid per stitch, instanced for speed. */
-function buildStitches(shape: Shape): THREE.InstancedMesh {
-  const geometry = new THREE.SphereGeometry(0.5, 12, 8);
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  const mesh = new THREE.InstancedMesh(geometry, material, shape.stitches.length);
+/** Lines from each stitch to the stitch(es) it is worked into. */
+function buildLinks(shape: Shape): THREE.LineSegments {
+  const positions: number[] = [];
+  for (const st of shape.stitches) {
+    for (const parent of st.parents) {
+      const p = parent === MAGIC_RING ? { x: 0, y: 0, z: 0 } : shape.stitches[parent];
+      positions.push(st.x, st.y, st.z, p.x, p.y, p.z);
+    }
+  }
+  return segments(positions, LINK_COLOR);
+}
 
+function segments(positions: number[], color: string): THREE.LineSegments {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color }));
+}
+
+/** One small sphere per stitch (plus the magic ring centre), instanced. */
+function buildStitches(shape: Shape): THREE.InstancedMesh {
+  const geometry = new THREE.SphereGeometry(0.14, 12, 8);
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+  const mesh = new THREE.InstancedMesh(geometry, material, shape.stitches.length + 1);
   const matrix = new THREE.Matrix4();
-  const tangent = new THREE.Vector3();
-  const around = new THREE.Vector3();
-  const normal = new THREE.Vector3();
-  const position = new THREE.Vector3();
   const color = new THREE.Color();
 
-  shape.stitches.forEach((s, i) => {
-    const cos = Math.cos(s.angle);
-    const sin = Math.sin(s.angle);
-    // Local frame (right-handed): X around the ring, Y up the fabric, Z out of it.
-    around.set(sin, 0, -cos);
-    tangent.set(s.tr * cos, s.ty, s.tr * sin);
-    normal.crossVectors(around, tangent).normalize();
-    position.set(s.r * cos, s.y, s.r * sin);
-
-    const width = Math.min(s.width, 1.2) * 0.9;
-    matrix.makeBasis(
-      around.clone().multiplyScalar(width),
-      tangent.clone().multiplyScalar(0.95),
-      normal.clone().multiplyScalar(0.4),
-    );
-    matrix.setPosition(position);
-    mesh.setMatrixAt(i, matrix);
-    mesh.setColorAt(i, color.set(STITCH_COLORS[s.type] ?? DEFAULT_STITCH_COLOR));
+  mesh.setMatrixAt(0, matrix.makeScale(1.6, 1.6, 1.6));
+  mesh.setColorAt(0, color.set(MAGIC_RING_COLOR));
+  shape.stitches.forEach((st, i) => {
+    mesh.setMatrixAt(i + 1, matrix.makeTranslation(st.x, st.y, st.z));
+    mesh.setColorAt(i + 1, color.set(STITCH_COLORS[st.type] ?? DEFAULT_STITCH_COLOR));
   });
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

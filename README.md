@@ -75,13 +75,15 @@ src/storage/   ProjectStore interface; localStorage implementation for now.
 
 ## How the 3D preview is built
 
-Each round is a ring of stitches. A stitch is 1 unit tall and π/3 wide, so a
-round of *n* stitches has a natural radius of *n*/6 and adding 6 stitches per
-round makes a flat disc, as in real amigurumi. A short relaxation then
-simulates stuffing: rounds keep their height, rings are pushed outward and
-pulled back towards their natural size, so a "disc + tube + disc" ball pattern
-comes out as a ball. Stitches are coloured by type (aug in green, dim in red);
-the round under the editor cursor is outlined.
+The preview shows the structure, not a realistic piece. Each stitch is a dot,
+coloured by type (aug in green, dim in red). A line runs around each round, and
+each stitch is linked to the stitch(es) of the previous round it is worked
+into, so an `aug` shows as a fork and a `dim` as a join. Round 1 is linked to
+the magic ring at the centre. The round under the editor cursor is outlined.
+
+Geometry: a stitch is 1 unit tall and π/3 wide, so a round of *n* stitches has
+a radius of *n*/6 and adding 6 stitches per round makes a flat disc, a constant
+count a tube, and decreases close it back up.
 
 ## Technical choices
 

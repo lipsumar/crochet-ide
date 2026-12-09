@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { analyzePattern } from "../pattern";
-import { buildShape, ringRadius } from "./shape";
+import { buildShape, MAGIC_RING, ringRadius } from "./shape";
 
-const shapeOf = (text: string, stuffing = 0) => buildShape(analyzePattern(text).rounds, { stuffing });
+const shapeOf = (text: string) => buildShape(analyzePattern(text).rounds);
 
 describe("buildShape", () => {
   it("returns only the centre for an empty pattern", () => {
@@ -48,28 +48,36 @@ describe("buildShape", () => {
     expect(shape.rings[3].radius - shape.rings[2].radius).toBeCloseTo(1);
   });
 
-  it("stuffing turns a ball pattern into a ball", () => {
-    const ball = [
-      "6 ms", "6 aug", "(1 ms, 1 aug)*6", "(2 ms, 1 aug)*6", "(3 ms, 1 aug)*6",
-      "30 ms", "30 ms", "30 ms", "30 ms", "30 ms",
-      "(3 ms, 1 dim)*6", "(2 ms, 1 dim)*6", "(1 ms, 1 dim)*6", "6 dim",
-    ].join("\n");
-    const raw = shapeOf(ball);
-    const stuffed = shapeOf(ball, 1);
-    // Raw model: a puck, twice as wide as tall.
-    expect(raw.height / (2 * raw.maxRadius)).toBeLessThan(0.6);
-    // Stuffed: about as tall as wide, same girth.
-    expect(stuffed.height / (2 * stuffed.maxRadius)).toBeGreaterThan(0.85);
-    expect(stuffed.height / (2 * stuffed.maxRadius)).toBeLessThan(1.15);
-    expect(stuffed.maxRadius).toBeCloseTo(raw.maxRadius, 0);
-    expect(stuffed.rings[0]).toEqual({ round: -1, radius: 0, y: 0 });
+  it("links round 1 to the magic ring", () => {
+    const shape = shapeOf("6 ms");
+    expect(shape.stitches.map((s) => s.parents)).toEqual(Array(6).fill([MAGIC_RING]));
   });
 
-  it("stuffing keeps a long tube straight", () => {
-    const tube = ["6 ms", "6 aug", ...Array(10).fill("12 ms")].join("\n");
-    const stuffed = shapeOf(tube, 1);
-    for (const ring of stuffed.rings.slice(4)) {
-      expect(ring.radius).toBeCloseTo(ringRadius(12), 1);
+  it("links each stitch to the stitches it is worked into", () => {
+    // Round 1: stitches 0..5. Round 2: ms, aug, dim, ms → 1 + 2 + 1 + 1 = 5.
+    const shape = shapeOf("6 ms\n1 ms, 1 aug, 1 dim, 2 ms");
+    const second = shape.stitches.filter((s) => s.round === 1);
+    expect(second.map((s) => [s.type, s.parents])).toEqual([
+      ["ms", [0]],
+      ["aug", [1]],
+      ["aug", [1]],
+      ["dim", [2, 3]],
+      ["ms", [4]],
+      ["ms", [5]],
+    ]);
+  });
+
+  it("wraps around when a round uses more stitches than available", () => {
+    const shape = shapeOf("6 ms\n7 ms");
+    expect(shape.stitches.at(-1)!.parents).toEqual([0]);
+  });
+
+  it("places stitches on their ring", () => {
+    const shape = shapeOf("6 ms\n6 aug\n12 ms");
+    for (const s of shape.stitches) {
+      const ring = shape.rings[s.round + 1];
+      expect(Math.hypot(s.x, s.z)).toBeCloseTo(ring.radius);
+      expect(s.y).toBeCloseTo(ring.y);
     }
   });
 });
