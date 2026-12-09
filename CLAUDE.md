@@ -10,7 +10,8 @@ Crochet pattern notebook: text editor with stitch counting + live 3D preview.
   explicit start instruction (`1: cm 6`), never implicit.
 - The 3D preview has two views: "Structure" (stitch graph, deliberately not realistic) and "Réaliste"
   (position-based dynamics in `src/sim/`, main thread with a per-frame budget; no web worker needed so far).
-  Keep `src/sim/` free of DOM/three.js so it stays unit-testable.
+  Keep `src/sim/` free of DOM/three.js so it stays unit-testable. Rest lengths come from the natural
+  ring layout (not fixed stitch sizes), otherwise flat pieces buckle; default stitch ratio is π/3.
 - Persistence goes through the async `ProjectStore` interface (`src/storage/`) so a server API
   (auth + DB, to be hosted on "lipsumario") can replace localStorage without UI changes.
 - Run `npm test` and `npm run build` before committing.

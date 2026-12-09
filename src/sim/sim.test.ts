@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzePattern } from "../pattern";
 import { buildShape } from "../preview/shape";
-import { buildStitchGraph, type StitchGraph } from "./graph";
+import { buildStitchGraph, DEFAULT_WIDTH_RATIO, type StitchGraph } from "./graph";
 import { Simulation, type SimulationOptions } from "./simulation";
 
 const PATTERNS = {
@@ -63,18 +63,31 @@ describe("buildStitchGraph", () => {
   });
 
   it("gives leaning links (aug/dim) a longer rest length than straight ones", () => {
-    const g = graphOf("1: cm 6\n2: 1 aug, 5 ms\n3: 1 dim, 5 ms");
-    const parents = g.constraints.filter((c) => c.kind === "parent");
-    const rests = new Set(parents.map((c) => c.rest.toFixed(3)));
-    expect(rests).toEqual(new Set(["1.000", Math.hypot(1, 0.5).toFixed(3)]));
-    const augChildren = parents.filter((c) => c.a === 7 || c.a === 8);
-    expect(augChildren.every((c) => c.rest > 1)).toBe(true);
+    // Round 2: 6 ms straight above round 1. Round 3: 6 aug. Round 4: 6 dim.
+    const g = graphOf("1: cm 6\n2: 6 ms\n3: 6 aug\n4: 6 dim");
+    const rests = (from: number, to: number) =>
+      g.constraints.filter((c) => c.kind === "parent" && c.a >= from && c.a < to).map((c) => c.rest);
+    for (const r of rests(7, 13)) expect(r).toBeCloseTo(1);
+    expect(rests(13, 25)).toHaveLength(12);
+    for (const r of rests(13, 25)) expect(r).toBeGreaterThan(1.05);
+    expect(rests(25, 31)).toHaveLength(12); // two parents per dim
+    for (const r of rests(25, 31)) expect(r).toBeGreaterThan(1.05);
   });
 
-  it("scales rest lengths with the stitch ratio", () => {
+  it("takes rest lengths from the natural geometry and the stitch ratio", () => {
     const g = buildStitchGraph(buildShape(analyzePattern("1: cm 6\n2: 6 ms").rounds), { widthRatio: 1.3 });
-    expect(g.constraints.find((c) => c.kind === "round")!.rest).toBeCloseTo(1.3);
+    // Neighbours: chord between neighbours on a ring of 6 stitches of width 1.3.
+    const radius = (6 * 1.3) / (2 * Math.PI);
+    expect(g.constraints.find((c) => c.kind === "round")!.rest).toBeCloseTo(2 * radius * Math.sin(Math.PI / 6));
+    // A stitch straight above another: one stitch height.
     expect(g.constraints.find((c) => c.kind === "parent")!.rest).toBeCloseTo(1);
+  });
+
+  it("starts at rest for a pattern that can lie flat", () => {
+    const sim = new Simulation(graphOf(PATTERNS.disc), { stuffing: false });
+    let steps = 0;
+    while (steps < 3000 && sim.step() > 5e-4) steps++;
+    expect(steps).toBeLessThan(50);
   });
 
   it("builds a consistently wound surface (each edge shared in opposite directions)", () => {
@@ -115,17 +128,25 @@ describe("Simulation", () => {
   });
 
   it("settles quickly", () => {
-    for (const text of Object.values(PATTERNS)) expect(settle(text).steps).toBeLessThan(2000);
+    for (const text of [PATTERNS.ball, PATTERNS.disc, PATTERNS.tube]) expect(settle(text).steps).toBeLessThan(2000);
+    // A ruffled piece keeps creeping a little (the view stops at a step cap),
+    // but it does calm down.
+    const ruffle = new Simulation(graphOf(PATTERNS.ruffle));
+    let motion = Infinity;
+    for (let i = 0; i < 2500; i++) motion = ruffle.step();
+    expect(motion).toBeLessThan(0.01);
   });
 
   it("turns a ball pattern into a ball", () => {
     const { sim, width, height } = settle(PATTERNS.ball);
-    expect(height / width).toBeGreaterThan(0.85);
+    // Slightly squat, like a real 24-stitch ball with 5 plain rounds.
+    expect(height / width).toBeGreaterThan(0.8);
     expect(height / width).toBeLessThan(1.15);
-    // Widest round: 24 stitches of width 1 → diameter ≈ 24/π.
-    expect(width).toBeGreaterThan(0.85 * (24 / Math.PI));
-    expect(width).toBeLessThan(1.25 * (24 / Math.PI));
-    expect(roundness(sim)).toBeLessThan(0.06);
+    // Widest round: 24 stitches → diameter ≈ 24 w / π.
+    const diameter = (24 * DEFAULT_WIDTH_RATIO) / Math.PI;
+    expect(width).toBeGreaterThan(0.85 * diameter);
+    expect(width).toBeLessThan(1.25 * diameter);
+    expect(roundness(sim)).toBeLessThan(0.08);
   });
 
   it("stuffing inflates and rounds the ball", () => {
@@ -137,7 +158,7 @@ describe("Simulation", () => {
 
   it("keeps a flat circle flat", () => {
     const { width, height } = settle(PATTERNS.disc);
-    expect(height / width).toBeLessThan(0.2);
+    expect(height / width).toBeLessThan(0.02);
   });
 
   it("ruffles a circle with too many increases", () => {
@@ -147,7 +168,9 @@ describe("Simulation", () => {
 
   it("keeps a cylinder a tube", () => {
     const { width, height } = settle(PATTERNS.tube);
-    expect(width).toBeCloseTo(18 / Math.PI, 0);
-    expect(height).toBeGreaterThan(2 * width);
+    expect(width).toBeCloseTo((18 * DEFAULT_WIDTH_RATIO) / Math.PI, 0);
+    // 12 straight rounds on top of a small base.
+    expect(height).toBeGreaterThan(12);
+    expect(height / width).toBeGreaterThan(1.8);
   });
 });

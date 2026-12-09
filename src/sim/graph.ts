@@ -5,7 +5,7 @@
  * Particle 0 is the centre of the start (magic ring); particle i + 1 is
  * stitch i of the structural shape (see preview/shape.ts).
  */
-import { MAGIC_RING, type Shape } from "../preview/shape";
+import { MAGIC_RING, ringProfile, type Shape } from "../preview/shape";
 
 export type ConstraintKind =
   /** Neighbouring stitches of the same round. */
@@ -27,10 +27,16 @@ export interface Constraint {
   kind: ConstraintKind;
 }
 
+export const DEFAULT_WIDTH_RATIO = Math.PI / 3;
+
 export interface StitchGraphOptions {
   /** Height of a stitch (scene units). */
   stitchHeight?: number;
-  /** Width / height ratio of a stitch; a single crochet is roughly square. */
+  /**
+   * Width / height ratio of a stitch. A single crochet is roughly square;
+   * the default π/3 ≈ 1.05 is the ratio at which 6 increases per round lie
+   * flat, as they do in real amigurumi.
+   */
   widthRatio?: number;
   /** Stiffness (0–1) of the bending constraints. */
   bendStiffness?: number;
@@ -53,8 +59,8 @@ export interface StitchGraph {
 
 export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {}): StitchGraph {
   const h = options.stitchHeight ?? 1;
-  const w = h * (options.widthRatio ?? 1);
-  const bend = options.bendStiffness ?? 0.05;
+  const w = h * (options.widthRatio ?? DEFAULT_WIDTH_RATIO);
+  const bend = options.bendStiffness ?? 0.15;
   const link = options.linkStiffness ?? 0.3;
   const n = shape.stitches.length + 1;
   const positions = new Float32Array(n * 3);
@@ -64,21 +70,6 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
   const triangles: number[] = [];
   const rounds: { start: number; end: number }[] = [];
 
-  // Initial layout: the structural shape, rescaled to the chosen stitch size
-  // (it uses height 1, width π/3) plus a little noise to break symmetry, so
-  // over-increased pieces can ruffle.
-  let seed = 12345;
-  const noise = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return (seed / 0x7fffffff - 0.5) * 0.02 * h;
-  };
-  const radial = w / (Math.PI / 3);
-  shape.stitches.forEach((st, i) => {
-    positions[(i + 1) * 3] = st.x * radial + noise();
-    positions[(i + 1) * 3 + 1] = st.y * h + noise();
-    positions[(i + 1) * 3 + 2] = st.z * radial + noise();
-  });
-
   for (let i = 0; i < shape.stitches.length; ) {
     const round = shape.stitches[i].round;
     let end = i;
@@ -87,16 +78,59 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
     i = end;
   }
 
-  const diag = Math.hypot(h, w / 2);
+  // Initial layout: the natural geometry of the rounds (flat where 6-per-round
+  // increases make a flat disc, unlike the lifted structure view), at the
+  // structure view's angles, plus a little noise to break symmetry so
+  // over-increased pieces can ruffle.
+  let seed = 12345;
+  const noise = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return (seed / 0x7fffffff - 0.5) * 0.02 * h;
+  };
+  const rings = ringProfile(
+    rounds.map((r) => r.end - r.start),
+    { width: w, height: h, minStep: 0 },
+  );
+  const natural = new Float32Array(n * 3);
+  shape.stitches.forEach((st, i) => {
+    const ring = rings[st.round + 1];
+    const angle = Math.atan2(st.z, st.x);
+    natural[(i + 1) * 3] = ring.radius * Math.cos(angle);
+    natural[(i + 1) * 3 + 1] = ring.y;
+    natural[(i + 1) * 3 + 2] = ring.radius * Math.sin(angle);
+  });
+  for (let i = 3; i < n * 3; i++) positions[i] = natural[i] + noise();
+  // Rest length of links across rounds: their length in the natural layout,
+  // so a piece that can take its natural shape is at rest there.
+  const restOf = (a: number, b: number) =>
+    Math.hypot(natural[a * 3] - natural[b * 3], natural[a * 3 + 1] - natural[b * 3 + 1], natural[a * 3 + 2] - natural[b * 3 + 2]);
+  // Bending rest between a stitch and its grandparent: the natural distance,
+  // with the profile part (across rounds) straightened. Kinks between flat
+  // increase rounds and vertical plain rounds get smoothed, while a flat disc,
+  // whose profile is already straight, stays at rest.
+  const ringOf = (p: number) => rings[shape.stitches[p - 1].round + 1];
+  const straightRest = (child: number, grand: number) => {
+    const c = ringOf(child);
+    const g = ringOf(grand);
+    const mid = rings[shape.stitches[child - 1].round];
+    const chord = Math.hypot(c.radius - g.radius, c.y - g.y);
+    const straight = Math.hypot(c.radius - mid.radius, c.y - mid.y) + Math.hypot(mid.radius - g.radius, mid.y - g.y);
+    return Math.sqrt(Math.max(0, restOf(child, grand) ** 2 - chord ** 2 + straight ** 2));
+  };
+
   rounds.forEach(({ start, end }, r) => {
     const count = end - start;
     const ringRadius = (count * w) / (2 * Math.PI);
-    // Same-round neighbours, closed loop.
+    // Same-round neighbours, closed loop. The rest length is the chord between
+    // neighbours on the natural ring (slightly less than a stitch width for
+    // small rounds); using the full width would make every round too long
+    // and buckle flat pieces.
+    const neighbour = count > 1 ? 2 * ringRadius * Math.sin(Math.PI / count) : w;
     if (count > 1) {
       for (let p = start; p < end; p++) {
         const q = p + 1 < end ? p + 1 : start;
         if (count === 2 && p === end - 1) break;
-        constraints.push({ a: p, b: q, rest: w, stiffness: link, kind: "round" });
+        constraints.push({ a: p, b: q, rest: neighbour, stiffness: link, kind: "round" });
       }
     }
     // Bending along the round: the second neighbour sits on the ring's arc.
@@ -111,20 +145,22 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
     for (let p = start; p < end; p++) {
       const parents = shape.stitches[p - 1].parents;
       if (parents[0] === MAGIC_RING) {
-        constraints.push({ a: p, b: 0, rest: Math.max(ringRadius, 0.3 * w), stiffness: link, kind: "start" });
+        constraints.push({ a: p, b: 0, rest: Math.max(restOf(p, 0), 0.3 * w), stiffness: link, kind: "start" });
         continue;
       }
-      // Increases (shared parent) and decreases (two parents) lean sideways.
-      const shared =
-        parents.length === 1 &&
-        ((p > start && sameParents(shape, p - 1, p)) || (p + 1 < end && sameParents(shape, p + 1, p)));
-      const rest = parents.length > 1 || shared ? diag : h;
+      // Increases and decreases lean sideways: their natural length is longer.
       for (const parent of parents) {
-        constraints.push({ a: p, b: parent + 1, rest, stiffness: link, kind: "parent" });
+        constraints.push({ a: p, b: parent + 1, rest: restOf(p, parent + 1), stiffness: link, kind: "parent" });
         // Bending across rounds: the grandparent is two stitches below.
         const grand = shape.stitches[parent].parents[0];
         if (grand !== MAGIC_RING && parents.length === 1) {
-          constraints.push({ a: p, b: grand + 1, rest: 2 * h, stiffness: bend, kind: "bend-parent" });
+          constraints.push({
+            a: p,
+            b: grand + 1,
+            rest: straightRest(p, grand + 1),
+            stiffness: bend,
+            kind: "bend-parent",
+          });
         }
       }
     }
@@ -140,12 +176,6 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
   });
 
   return { particleCount: n, positions, pinned, constraints, triangles: Uint32Array.from(triangles), rounds };
-}
-
-function sameParents(shape: Shape, a: number, b: number): boolean {
-  const pa = shape.stitches[a - 1].parents;
-  const pb = shape.stitches[b - 1].parents;
-  return pa.length === 1 && pb.length === 1 && pa[0] === pb[0];
 }
 
 /**

@@ -19,7 +19,9 @@ npm test           # unit tests (Vitest)
 npm run build      # type-check + production build in dist/
 ```
 
-The pattern is saved automatically in the browser (localStorage).
+The pattern is saved automatically in the browser (localStorage). The
+**Exemples** menu loads ready-made patterns (ball, egg, cone, cup, bowl,
+mushroom cap, flat and ruffled discs), defined in `src/examples.ts`.
 
 ## Pattern syntax
 
@@ -128,10 +130,13 @@ A physics simulation of the same graph (`src/sim/`), shown as a smooth surface
 with the rounds as faint ridges. It uses position-based dynamics:
 
 - **Particles**: one per stitch, plus the centre of the magic ring, which is pinned.
-- **Distance constraints** with a rest length:
-  - neighbours in a round: one stitch width;
-  - a stitch and the stitch it is worked into: one stitch height, or the
-    diagonal √(h² + (w/2)²) for the leaning links of increases and decreases;
+- **Distance constraints**, whose rest lengths come from the *natural layout*
+  of the rounds (each round a ring as long as its stitch count, rounds one
+  stitch height apart). A piece that can take that shape, like a flat disc,
+  is at rest from the start:
+  - neighbours in a round: the chord between neighbours on the ring;
+  - a stitch and the stitch(es) it is worked into: their distance in the
+    natural layout, so increases and decreases lean sideways;
   - round 1 and the centre: the radius of round 1.
   Links are slightly elastic (stiffness 0.3), so stuffing can stretch them a little.
 - **Bending resistance**: weak constraints between second neighbours (along a
@@ -140,13 +145,15 @@ with the rounds as faint ridges. It uses position-based dynamics:
   piece is (last round compared to the widest one). An open disc or tube can't
   hold stuffing; a ball can. It can be switched off and its amount adjusted.
 - **Gravity**: off by default; can be switched on.
-- **Stitch proportions**: a single crochet is roughly square (width/height = 1);
-  adjustable with a slider.
+- **Stitch proportions**: width/height defaults to π/3 ≈ 1.05, the ratio at
+  which 6 increases per round lie flat, as they do in real amigurumi; a single
+  crochet is roughly square. Adjustable with a slider: narrower stitches make
+  the same disc cup into a cone, wider ones make it ruffle.
 
 The surface is triangulated from the graph itself, round by round. Each band
 between two rounds follows the real parent links.
 
-The simulation starts from the structure layout and runs in the animation loop
+The simulation starts from the natural layout and runs in the animation loop
 within an 8 ms budget per frame, so you see it settle (usually in well under a
 second) and it never blocks typing. It restarts when the pattern or a setting
 changes. Sanity checks in `src/sim/sim.test.ts`: a ball pattern comes out

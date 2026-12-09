@@ -99,16 +99,34 @@ export function buildShape(rounds: Round[]): Shape {
 
 /** One ring per round, from the stitch counts alone. */
 function profile(rounds: Round[]): Ring[] {
+  return ringProfile(rounds.map((r) => r.produced));
+}
+
+export interface ProfileOptions {
+  width?: number;
+  height?: number;
+  /** Minimum height between rounds (0 for the natural, possibly flat, layout). */
+  minStep?: number;
+}
+
+/**
+ * Rings for the given stitch counts: radius from the count, and rounds one
+ * stitch height apart along the fabric (Δy = √(h² − Δr²), at least `minStep`).
+ */
+export function ringProfile(
+  counts: number[],
+  { width = STITCH_WIDTH, height = STITCH_HEIGHT, minStep = MIN_ROUND_STEP }: ProfileOptions = {},
+): Ring[] {
   const rings: Ring[] = [{ round: MAGIC_RING, radius: 0, y: 0 }];
-  rounds.forEach((round, index) => {
+  counts.forEach((count, index) => {
     const prev = rings[rings.length - 1];
-    const radius = ringRadius(round.produced);
+    const radius = (count * width) / (2 * Math.PI);
     let dr = radius - prev.radius;
-    let dy = MIN_ROUND_STEP;
+    let dy = minStep;
     if (index > 0) {
       // More increases than a flat disc can hold would ruffle; keep it flat.
-      dr = Math.max(-STITCH_HEIGHT, Math.min(STITCH_HEIGHT, dr));
-      dy = Math.max(MIN_ROUND_STEP, Math.sqrt(Math.max(0, STITCH_HEIGHT ** 2 - dr ** 2)));
+      dr = Math.max(-height, Math.min(height, dr));
+      dy = Math.max(minStep, Math.sqrt(Math.max(0, height ** 2 - dr ** 2)));
     }
     rings.push({ round: index, radius: prev.radius + dr, y: prev.y + dy });
   });

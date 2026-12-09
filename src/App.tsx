@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PatternEditor } from "./editor/PatternEditor";
+import { EXAMPLES } from "./examples";
 import { STITCHES, type PatternAnalysis } from "./pattern";
 import { Preview } from "./preview/Preview";
 import { SAMPLE_PATTERN } from "./samplePattern";
@@ -14,6 +15,9 @@ export function App() {
   const [analysis, setAnalysis] = useState<PatternAnalysis>({ lines: [], rounds: [] });
   const [cursorLine, setCursorLine] = useState(0);
   const saveTimer = useRef<number | undefined>(undefined);
+  const currentText = useRef("");
+  // Bumped to remount the editor with a new document (examples menu).
+  const [editorKey, setEditorKey] = useState(0);
 
   useEffect(() => {
     store.load(PROJECT_ID).then((loaded) =>
@@ -26,6 +30,7 @@ export function App() {
   const handleChange = useCallback(
     (pattern: string, next: PatternAnalysis) => {
       setAnalysis(next);
+      currentText.current = pattern;
       if (!project) return;
       window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
@@ -34,6 +39,19 @@ export function App() {
     },
     [project],
   );
+
+  const loadExample = (id: string) => {
+    const example = EXAMPLES.find((e) => e.id === id);
+    if (!example || !project) return;
+    if (currentText.current.trim() && !window.confirm(`Remplacer le patron actuel par l'exemple « ${example.title} » ?`)) {
+      return;
+    }
+    const next = { ...project, pattern: example.pattern, updatedAt: new Date().toISOString() };
+    setProject(next);
+    void store.save(next);
+    setCursorLine(0);
+    setEditorKey((k) => k + 1);
+  };
 
   const highlightRounds = useMemo(
     () => (analysis.lines[cursorLine]?.rounds ?? []).map((r) => analysis.rounds.indexOf(r)),
@@ -56,6 +74,21 @@ export function App() {
         <h1>
           <span className="logo">🧶</span> Crochet IDE
         </h1>
+        <select
+          className="examples"
+          aria-label="Exemples"
+          value=""
+          onChange={(e) => loadExample(e.target.value)}
+        >
+          <option value="" disabled>
+            Exemples…
+          </option>
+          {EXAMPLES.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.title}
+            </option>
+          ))}
+        </select>
         <div className="stats">
           <span>
             {stats.rounds} rang{stats.rounds > 1 ? "s" : ""}
@@ -78,7 +111,9 @@ export function App() {
         <section className="panel">
           <h2>Patron</h2>
           {project && (
-            <PatternEditor initialValue={project.pattern} onChange={handleChange} onCursorLine={setCursorLine} />
+            <PatternEditor
+              key={editorKey}
+              initialValue={project.pattern} onChange={handleChange} onCursorLine={setCursorLine} />
           )}
           <footer className="syntax-help">
             Un rang par ligne, numéroté : <code>3: 6 ms</code>, ou une plage <code>5-10: 30 ms</code>. Départ :{" "}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Round } from "../pattern";
+import { DEFAULT_WIDTH_RATIO } from "../sim/graph";
 import type { RealisticOptions } from "./realistic";
 import {
   HIGHLIGHT_COLOR,
@@ -32,7 +33,7 @@ const DEFAULT_REALISTIC: Required<Pick<RealisticOptions, "stuffing" | "pressure"
   stuffing: true,
   pressure: 0.5,
   gravity: false,
-  widthRatio: 1,
+  widthRatio: DEFAULT_WIDTH_RATIO,
 };
 
 export function Preview({ rounds, highlightRounds }: Props) {
