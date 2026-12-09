@@ -18,8 +18,8 @@ const RIDGE_COLOR = "#7a4a36";
 const FRAME_BUDGET_MS = 8;
 /** Stop when particles move less than this per step… */
 const SETTLED_MOTION = 5e-4;
-/** …or after this many steps. */
-const MAX_STEPS = 2500;
+/** …or after this many steps (the shape is formed after ~600). */
+const MAX_STEPS = 1500;
 
 export class RealisticView {
   readonly group = new THREE.Group();
@@ -67,6 +67,7 @@ export class RealisticView {
     this.options = options;
     if (this.sim && !rebuild) {
       Object.assign(this.sim.options, options);
+      this.sim.restart();
       this.restart();
     }
     return rebuild;

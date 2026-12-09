@@ -1,35 +1,56 @@
 /**
  * Position-based dynamics relaxation of a stitch graph.
  *
- * Each step: Verlet integration (damped), external forces (stuffing pressure
- * along the surface normals, optional gravity), then several Gauss–Seidel
- * passes over the distance constraints. Pure TypeScript, no DOM: it runs in
- * the browser's animation loop and in unit tests alike.
+ * Each step: forces (stuffing: far-apart stitches are pushed apart when they
+ * get closer than a fraction of their distance through the fabric; optional
+ * gravity), damped Verlet integration, several Gauss–Seidel passes over the
+ * local distance constraints, then removal of any rigid spin. Pure
+ * TypeScript, no DOM: it runs in the browser's animation loop and in unit
+ * tests alike.
  */
 import type { StitchGraph } from "./graph";
+import { buildMetricPairs, type MetricOptions, type MetricPairs } from "./metric";
 
 export interface SimulationOptions {
   /** Stuffing on/off. */
   stuffing?: boolean;
-  /** Stuffing pressure, 0–1 (1 ≈ firmly stuffed). */
+  /** Stuffing amount, 0–1 (1 ≈ firmly stuffed). */
   pressure?: number;
   /** Gravity on/off (off by default: the piece floats). */
   gravity?: boolean;
   /** Constraint passes per step. */
   iterations?: number;
+  /** Cost limits of the long-range pairs. */
+  metric?: MetricOptions;
 }
 
 const DAMPING = 0.9;
-const PRESSURE_SCALE = 0.06;
 const GRAVITY = 0.004;
+/** Metric schedule (in steps): fade in, hold, fade down to a floor. */
+const FADE_IN = 30;
+const HOLD = 250;
+const FADE_OUT = 250;
+const FLOOR = 0.35;
+/** Strength of the stuffing force at full weight. */
+const STUFFING_GAIN = 0.15;
+
+/**
+ * Stuffing amount (0–1) → fraction of a far pair's reach (see MetricPairs)
+ * below which it is pushed apart. Slightly above 1, the yarn stretches a
+ * little, like a firmly stuffed piece.
+ */
+export function stuffingRatio(amount: number): number {
+  return 0.92 + 0.26 * Math.min(1, Math.max(0, amount));
+}
 
 export class Simulation {
   readonly positions: Float32Array;
   private previous: Float32Array;
   private forces: Float32Array;
-  private normalSign = 1;
-  /** How closed the piece is, 0 (open: disc, tube) to 1 (closed: ball). */
-  readonly closure: number;
+  /** Long-range pairs, built lazily the first time stuffing is used. */
+  private metric: MetricPairs | null = null;
+  /** Steps since the last (re)start, for the metric schedule. */
+  private time = 0;
   options: Required<SimulationOptions>;
 
   constructor(
@@ -39,15 +60,27 @@ export class Simulation {
     this.positions = graph.positions.slice();
     this.previous = graph.positions.slice();
     this.forces = new Float32Array(graph.positions.length);
-    this.options = { stuffing: true, pressure: 0.5, gravity: false, iterations: 12, ...options };
-    // Orient the surface so that positive pressure pushes outward.
-    this.normalSign = signedVolume(graph.triangles, this.positions) >= 0 ? 1 : -1;
-    // An open piece can't hold stuffing: scale pressure by how much the last
-    // round closes the piece compared to its widest round.
-    const counts = graph.rounds.map((r) => r.end - r.start);
-    const widest = Math.max(1, ...counts);
-    const last = counts.at(-1) ?? widest;
-    this.closure = Math.min(1, 2 * (1 - last / widest));
+    this.options = { stuffing: true, pressure: 0.5, gravity: false, iterations: 12, metric: {}, ...options };
+  }
+
+  /** Long-range pairs (built on first use). */
+  metricPairs(): MetricPairs {
+    this.metric ??= buildMetricPairs(this.graph, this.options.metric);
+    return this.metric;
+  }
+
+  /** Restart the metric schedule (after an option change). */
+  restart(): void {
+    this.time = 0;
+  }
+
+  /** Current weight of the metric pairs: fade in, hold, fade down to a floor. */
+  metricWeight(): number {
+    const t = this.time;
+    if (t < FADE_IN) return t / FADE_IN;
+    if (t < FADE_IN + HOLD) return 1;
+    const p = Math.min(1, (t - FADE_IN - HOLD) / FADE_OUT);
+    return 1 - (1 - FLOOR) * p;
   }
 
   /** Advance `steps` steps. Returns the average particle displacement of the last step. */
@@ -57,9 +90,7 @@ export class Simulation {
     let motion = 0;
     for (let s = 0; s < steps; s++) {
       f.fill(0);
-      if (this.options.stuffing && this.options.pressure > 0) {
-        this.addPressure(this.options.pressure * this.closure * PRESSURE_SCALE * this.normalSign);
-      }
+      if (this.options.stuffing) this.addStuffingForces(this.metricWeight() * STUFFING_GAIN);
       const g = this.options.gravity ? GRAVITY : 0;
       motion = 0;
       for (let i = 0; i < n; i++) {
@@ -72,6 +103,8 @@ export class Simulation {
         }
       }
       for (let it = 0; it < this.options.iterations; it++) this.solveConstraints();
+      this.time++;
+      this.removeSpin();
       for (let i = 0; i < n * 3; i++) motion += Math.abs(x[i] - prev[i]);
       motion /= Math.max(1, n);
     }
@@ -101,26 +134,67 @@ export class Simulation {
     }
   }
 
-  /** Pressure: each triangle pushes its corners along its (area-weighted) normal. */
-  private addPressure(p: number): void {
+  /**
+   * Remove the rigid rotation about the pinned centre from this step's motion.
+   * Conflicting constraints (stuffing against stitch lengths) leave a tiny
+   * net twist each step that would otherwise add up to a slow spin.
+   */
+  private removeSpin(): void {
+    const x = this.positions;
+    const prev = this.previous;
+    const n = this.graph.particleCount;
+    // Least-squares angular velocity ω from displacements d ≈ ω × r.
+    let wx = 0, wy = 0, wz = 0, norm = 0;
+    for (let i = 1; i < n; i++) {
+      const rx = prev[i * 3], ry = prev[i * 3 + 1], rz = prev[i * 3 + 2];
+      const dx = x[i * 3] - rx, dy = x[i * 3 + 1] - ry, dz = x[i * 3 + 2] - rz;
+      wx += ry * dz - rz * dy;
+      wy += rz * dx - rx * dz;
+      wz += rx * dy - ry * dx;
+      norm += rx * rx + ry * ry + rz * rz;
+    }
+    if (norm === 0) return;
+    wx /= norm;
+    wy /= norm;
+    wz /= norm;
+    for (let i = 1; i < n; i++) {
+      if (this.graph.pinned[i]) continue;
+      const rx = prev[i * 3], ry = prev[i * 3 + 1], rz = prev[i * 3 + 2];
+      x[i * 3] -= wy * rz - wz * ry;
+      x[i * 3 + 1] -= wz * rx - wx * rz;
+      x[i * 3 + 2] -= wx * ry - wy * rx;
+    }
+  }
+
+  /**
+   * Stuffing: far pairs closer than a fraction of their fabric distance are
+   * pushed apart. Applied as a force (integrated and damped with the
+   * velocities) rather than a hard correction, which would fight the stitch
+   * constraints and never settle.
+   */
+  private addStuffingForces(weight: number): void {
+    if (weight <= 0) return;
+    const { a: A, b: B, reach } = this.metricPairs();
+    const ratio = stuffingRatio(this.options.pressure);
     const x = this.positions;
     const f = this.forces;
-    const t = this.graph.triangles;
-    for (let i = 0; i < t.length; i += 3) {
-      const a = t[i] * 3;
-      const b = t[i + 1] * 3;
-      const c = t[i + 2] * 3;
-      const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2];
-      const vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2];
-      // Cross product = 2 × area × normal; share it between the 3 corners.
-      const nx = ((uy * vz - uz * vy) * p) / 6;
-      const ny = ((uz * vx - ux * vz) * p) / 6;
-      const nz = ((ux * vy - uy * vx) * p) / 6;
-      for (const v of [a, b, c]) {
-        f[v] += nx;
-        f[v + 1] += ny;
-        f[v + 2] += nz;
-      }
+    for (let i = 0; i < A.length; i++) {
+      const a = A[i] * 3;
+      const b = B[i] * 3;
+      const target = reach[i] * ratio;
+      const dx = x[b] - x[a];
+      const dy = x[b + 1] - x[a + 1];
+      const dz = x[b + 2] - x[a + 2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= target * target) continue;
+      const d = Math.sqrt(d2) || 1e-9;
+      const k = (weight * (d - target)) / d / 2;
+      f[a] += dx * k;
+      f[a + 1] += dy * k;
+      f[a + 2] += dz * k;
+      f[b] -= dx * k;
+      f[b + 1] -= dy * k;
+      f[b + 2] -= dz * k;
     }
   }
 

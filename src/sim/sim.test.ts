@@ -121,20 +121,33 @@ describe("Simulation", () => {
     expect([...sim.positions.slice(0, 3)]).toEqual([0, 0, 0]);
   });
 
-  it("only stuffs closed pieces", () => {
-    expect(new Simulation(graphOf(PATTERNS.ball)).closure).toBe(1);
-    expect(new Simulation(graphOf(PATTERNS.disc)).closure).toBe(0);
-    expect(new Simulation(graphOf(PATTERNS.tube)).closure).toBe(0);
+  it("keeps a flat circle flat even when stuffed", () => {
+    const { width, height } = settle(PATTERNS.disc, { stuffing: true, pressure: 1 });
+    expect(height / width).toBeLessThan(0.05);
+  });
+
+  it("does not spin", () => {
+    const sim = new Simulation(graphOf(PATTERNS.ball));
+    for (let i = 0; i < 800; i++) sim.step();
+    const before = sim.positions.slice();
+    for (let i = 0; i < 50; i++) sim.step();
+    let moved = 0;
+    for (let i = 0; i < before.length; i++) moved += Math.abs(sim.positions[i] - before[i]);
+    expect(moved / (before.length / 3)).toBeLessThan(0.05);
   });
 
   it("settles quickly", () => {
-    for (const text of [PATTERNS.ball, PATTERNS.disc, PATTERNS.tube]) expect(settle(text).steps).toBeLessThan(2000);
-    // A ruffled piece keeps creeping a little (the view stops at a step cap),
-    // but it does calm down.
-    const ruffle = new Simulation(graphOf(PATTERNS.ruffle));
-    let motion = Infinity;
-    for (let i = 0; i < 2500; i++) motion = ruffle.step();
-    expect(motion).toBeLessThan(0.01);
+    for (const text of [PATTERNS.ball, PATTERNS.disc, PATTERNS.tube]) {
+      expect(settle(text, { stuffing: false }).steps).toBeLessThan(2000);
+    }
+    // Stuffed pieces keep a tiny creep (stuffing and stitch lengths can't
+    // all be met); the view stops after 1500 steps, by which time it is small.
+    for (const text of Object.values(PATTERNS)) {
+      const sim = new Simulation(graphOf(text));
+      let motion = Infinity;
+      for (let i = 0; i < 1500; i++) motion = sim.step();
+      expect(motion).toBeLessThan(0.005);
+    }
   });
 
   it("turns a ball pattern into a ball", () => {
@@ -146,7 +159,7 @@ describe("Simulation", () => {
     const diameter = (24 * DEFAULT_WIDTH_RATIO) / Math.PI;
     expect(width).toBeGreaterThan(0.85 * diameter);
     expect(width).toBeLessThan(1.25 * diameter);
-    expect(roundness(sim)).toBeLessThan(0.08);
+    expect(roundness(sim)).toBeLessThan(0.06);
   });
 
   it("stuffing inflates and rounds the ball", () => {
