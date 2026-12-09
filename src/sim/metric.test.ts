@@ -39,11 +39,20 @@ describe("buildMetricPairs", () => {
     expect(ratios[Math.floor(ratios.length * 0.05)]).toBeGreaterThan(0.9);
   });
 
-  it("shrinks the hop radius to respect the pair budget", () => {
+  it("samples sources to respect the pair budget, keeping the hop radius", () => {
     const g = graphOf(DISC);
     const full = buildMetricPairs(g);
-    const small = buildMetricPairs(g, { maxPairs: Math.floor(full.a.length / 4) });
-    expect(small.hops).toBeLessThan(full.hops);
-    expect(small.a.length).toBeLessThanOrEqual(Math.floor(full.a.length / 4));
+    expect(full.stride).toBe(1);
+    const budget = Math.floor(full.a.length / 4);
+    const small = buildMetricPairs(g, { maxPairs: budget });
+    expect(small.hops).toBe(full.hops);
+    expect(small.stride).toBeGreaterThan(1);
+    expect(small.a.length).toBeLessThanOrEqual(budget);
+    expect(small.a.length).toBeGreaterThan(budget / 8);
+  });
+
+  it("widens the hop radius for large pieces", () => {
+    const big = graphOf(["1: cm 6", ...Array.from({ length: 9 }, (_, i) => `${i + 2}: ${i ? `(${i} ms, 1 aug)*6` : "6 aug"}`)].join("\n"));
+    expect(buildMetricPairs(big).hops).toBeGreaterThan(buildMetricPairs(graphOf(DISC)).hops);
   });
 });

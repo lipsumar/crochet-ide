@@ -13,7 +13,10 @@
 import type { StitchGraph } from "./graph";
 
 export interface MetricOptions {
-  /** Only pairs at most this many (shortcut) edges apart (cost control). */
+  /**
+   * Only pairs at most this many (shortcut) edges apart. Defaults to a value
+   * that grows with the widest round, so large pieces still get pairs across.
+   */
   maxHops?: number;
   /** Pairs closer than this many edges are left to the local constraints. */
   minHops?: number;
@@ -34,8 +37,10 @@ export interface MetricPairs {
    * widening every round (a tube would balloon).
    */
   reach: Float32Array;
-  /** Hop radius actually used (may be reduced for large pieces). */
+  /** Hop radius used. */
   hops: number;
+  /** Every `stride`-th stitch is a source of pairs (1 = all; more for large pieces). */
+  stride: number;
 }
 
 /** Undirected edges of the surface with their natural lengths. */
@@ -82,6 +87,8 @@ function collect(
   hops: number,
   minHops: number,
   limit: number,
+  stride: number,
+  sourceLimit = Infinity,
 ): { a: number[]; b: number[]; d: number[] } | null {
   const n = neighbours.length;
   const dist = new Float64Array(n).fill(Infinity);
@@ -128,7 +135,9 @@ function collect(
     return top;
   };
 
-  for (let s = 0; s < n; s++) {
+  const isSource = (i: number) => i % stride === 0;
+  let sources = 0;
+  for (let s = 0; s < n && sources < sourceLimit; s += stride, sources++) {
     dist[s] = 0;
     hop[s] = 0;
     touched.push(s);
@@ -138,9 +147,10 @@ function collect(
       if (du > dist[u]) continue;
       // Pairs with a pinned particle (the magic ring centre) would push only
       // one side: a net force that keeps the piece swinging. Skip them.
-      if (u > s && hop[u] >= minHops && !pinned[s] && !pinned[u]) {
-        a.push(s);
-        b.push(u);
+      // Each pair once: between two sources only from the smaller one.
+      if (u !== s && (u > s || !isSource(u)) && hop[u] >= minHops && !pinned[s] && !pinned[u]) {
+        a.push(Math.min(s, u));
+        b.push(Math.max(s, u));
         d.push(du);
         if (a.length > limit) return null;
       }
@@ -167,31 +177,49 @@ function collect(
 export function buildMetricPairs(graph: StitchGraph, options: MetricOptions = {}): MetricPairs {
   const minHops = options.minHops ?? 2;
   const maxPairs = options.maxPairs ?? 60000;
+  const widest = Math.max(1, ...graph.rounds.map((r) => r.end - r.start));
+  const hops = options.maxHops ?? Math.max(6, Math.ceil(widest / 6));
   const { neighbours, lengths } = surfaceEdges(graph);
-  // Shrink the hop radius until the pair count fits the budget.
-  for (let hops = options.maxHops ?? 6; hops >= minHops; hops--) {
-    const found = collect(graph.pinned, neighbours, lengths, hops, minHops, maxPairs);
-    if (found) {
-      const reach = new Float32Array(found.a.length);
-      const { roundOf, radius } = ringRadii(graph);
-      for (let i = 0; i < reach.length; i++) {
-        const ra = roundOf[found.a[i]];
-        const rb = roundOf[found.b[i]];
-        let r = 0;
-        for (let k = Math.min(ra, rb); k <= Math.max(ra, rb); k++) r = Math.max(r, radius[k]);
-        const half = found.d[i] / (2 * Math.max(r, 1e-6));
-        reach[i] = Math.min(found.d[i], 2 * r * Math.sin(Math.min(half, Math.PI / 2)));
-      }
-      return {
-        a: Uint32Array.from(found.a),
-        b: Uint32Array.from(found.b),
-        distance: Float32Array.from(found.d),
-        reach,
-        hops,
-      };
-    }
+  // Estimate pairs per source on a sample, then use every stride-th stitch as
+  // a source so the total fits the budget (the hop radius is kept: long-range
+  // pairs are what shape the piece).
+  const n = graph.particleCount;
+  const sampleStride = Math.max(1, Math.floor(n / 24));
+  const sample = collect(graph.pinned, neighbours, lengths, hops, minHops, Infinity, sampleStride, 24)!;
+  const sampled = Math.min(24, Math.ceil(n / sampleStride));
+  const perSource = sample.a.length / Math.max(1, sampled);
+  let stride = Math.max(1, Math.ceil((perSource * n) / maxPairs));
+  for (;;) {
+    const found = collect(graph.pinned, neighbours, lengths, hops, minHops, maxPairs, stride);
+    if (found) return finish(graph, found, hops, stride);
+    stride *= 2;
   }
-  return { a: new Uint32Array(), b: new Uint32Array(), distance: new Float32Array(), reach: new Float32Array(), hops: 0 };
+}
+
+function finish(
+  graph: StitchGraph,
+  found: { a: number[]; b: number[]; d: number[] },
+  hops: number,
+  stride: number,
+): MetricPairs {
+  const reach = new Float32Array(found.a.length);
+  const { roundOf, radius } = ringRadii(graph);
+  for (let i = 0; i < reach.length; i++) {
+    const ra = roundOf[found.a[i]];
+    const rb = roundOf[found.b[i]];
+    let r = 0;
+    for (let k = Math.min(ra, rb); k <= Math.max(ra, rb); k++) r = Math.max(r, radius[k]);
+    const half = found.d[i] / (2 * Math.max(r, 1e-6));
+    reach[i] = Math.min(found.d[i], 2 * r * Math.sin(Math.min(half, Math.PI / 2)));
+  }
+  return {
+    a: Uint32Array.from(found.a),
+    b: Uint32Array.from(found.b),
+    distance: Float32Array.from(found.d),
+    reach,
+    hops,
+    stride,
+  };
 }
 
 /** Round index of each particle and natural radius of each round. */
