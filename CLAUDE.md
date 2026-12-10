@@ -12,6 +12,12 @@ Crochet pattern notebook: text editor with stitch counting + live 3D preview.
   (position-based dynamics in `src/sim/`, main thread with a per-frame budget; no web worker needed so far).
   Keep `src/sim/` free of DOM/three.js so it stays unit-testable. Rest lengths come from the natural
   ring layout (not fixed stitch sizes), otherwise flat pieces buckle; default stitch ratio is π/3.
+  The natural layout uses *effective* round counts (¼ prev + ½ own + ¼ next, `effectiveCounts`) so
+  alternating increase/plain rounds give a smooth profile, not a staircase; no smoothing slider.
+  Stuffing = long-range graph-distance pairs (`src/sim/metric.ts`) capped by each pair's reach, applied
+  as a damped force; no pressure model. Ideas from CrochetPARADE (GPL-3.0): never copy its code.
+- Réaliste rendering: "Fil" (instanced yarn tubes over a darker surface, default) or "Surface";
+  optional per-round colours and tension highlighting (`src/sim/tension.ts`).
 - Persistence goes through the async `ProjectStore` interface (`src/storage/`) so a server API
   (auth + DB, to be hosted on "lipsumario") can replace localStorage without UI changes.
 - Run `npm test` and `npm run build` before committing.

@@ -6,7 +6,7 @@ resulting piece. The user interface is in French.
 
 | Structure | Réaliste |
 | --- | --- |
-| ![Structure view](docs/screenshots/01-ball.png) | ![Realistic view](docs/screenshots/04-ball-realistic.png) |
+| ![Structure view](docs/screenshots/01-ball.png) | ![Realistic view, yarn](docs/screenshots/04-ball-realistic.png) |
 
 Try it online: https://lipsumar.github.io/crochet-ide/ (works on phones too:
 in portrait, "Patron" / "Aperçu 3D" tabs at the bottom; one finger rotates the
@@ -138,8 +138,13 @@ and no link is hidden. A constant count makes a tube; decreases close it up.
 
 ### Réaliste
 
-A physics simulation of the same graph (`src/sim/`), shown as a smooth surface
-with the rounds as faint ridges. It uses position-based dynamics:
+A physics simulation of the same graph (`src/sim/`). It is drawn as **Fil**
+(yarn: a tube along every yarn link, along the round and down into the round
+below, over a darker underlay; the default) or as **Surface** (a smooth
+surface with the rounds as faint ridges). Options: one colour per round
+("Couleur par rang"), and loose/tight highlighting ("Tension des mailles":
+links more than 15% longer than their rest length in red, more than 15%
+shorter in blue). The simulation uses position-based dynamics:
 
 - **Particles**: one per stitch, plus the centre of the magic ring, which is pinned.
 - **Distance constraints**, whose rest lengths come from the *natural layout*
@@ -151,11 +156,40 @@ with the rounds as faint ridges. It uses position-based dynamics:
     natural layout, so increases and decreases lean sideways;
   - round 1 and the centre: the radius of round 1.
   Links are slightly elastic (stiffness 0.3), so stuffing can stretch them a little.
+- **Smoothed round lengths**: each round's rest circumference uses an
+  *effective* stitch count, ¼ of the previous round + ½ of its own + ¼ of the
+  next one, rather than its exact count. With exact counts, a plain round is as
+  long as the round below, so it has to go straight up, while an increase round
+  slants outwards. A cone with increases every other round then comes out as a
+  staircase. Real yarn stretches enough to share each increase with the
+  neighbouring rounds, and real cones are smooth. The filter leaves any steady
+  rate of increase unchanged: flat discs, the increase part of a ball, tubes.
+  It turns alternating rounds (9, 9, 12, 12, …) into an even progression
+  (8.25, 9.75, 11.25, 12.75, …), keeps the average size, and only slightly
+  rounds real corners, where increases stop. The stitches stretch or shrink by
+  less than 10% compared with their nominal size. There is no setting for it.
 - **Bending resistance**: weak constraints between second neighbours (along a
   round) and between a stitch and its grandparent (across rounds).
-- **Stuffing**: pressure along the surface normals, scaled by how closed the
-  piece is (last round compared to the widest one). An open disc or tube can't
-  hold stuffing; a ball can. It can be switched off and its amount adjusted.
+- **Stuffing**: long-range distances through the fabric. For pairs of
+  stitches that are not directly linked (up to a hop radius that grows with
+  the piece), the shortest distance along the surface is computed once. It
+  uses Dijkstra over the surface edges, plus shortcuts to second neighbours
+  that straighten zigzag paths, so flat pieces stay flat. Each pair also gets
+  a *reach*: how far apart it can get in space, i.e. the chord of a sphere as
+  wide as the widest round between the two stitches. Then stitches closer
+  than a fraction of their reach are pushed apart. Far-apart stitches of a
+  ball end up about a diameter apart, which rounds it out, while a tube or a
+  disc is not inflated (going around a round, stitches can't be further
+  apart than a diameter).
+  - The push is a damped force that fades in, holds, then fades down to 35%.
+  - Any rigid spin is removed each step, so pieces settle instead of creeping.
+  - For large pieces, only every k-th stitch is a source of pairs (budget of
+    60,000 pairs).
+  - The stuffing amount sets the push ratio (0.92–1.18 of the reach). It can
+    be switched off.
+  - This replaces an earlier pressure model. The idea of using graph distances
+    comes from CrochetPARADE's documentation (implemented independently; no
+    code used).
 - **Gravity**: off by default; can be switched on.
 - **Stitch proportions**: width/height defaults to π/3 ≈ 1.05, the ratio at
   which 6 increases per round lie flat, as they do in real amigurumi; a single
@@ -168,11 +202,20 @@ between two rounds follows the real parent links.
 The simulation starts from the natural layout and runs in the animation loop
 within an 8 ms budget per frame, so you see it settle (usually in well under a
 second) and it never blocks typing. It restarts when the pattern or a setting
-changes. Sanity checks in `src/sim/sim.test.ts`: a ball pattern comes out
-round, a flat circle stays flat, a circle with too many increases ruffles
-(as in real crochet), and a cylinder stays a tube.
+changes. Sanity checks in `src/sim/*.test.ts`: a ball pattern comes out round,
+stuffing inflates and rounds it, a flat circle stays flat even when stuffed,
+a circle with too many increases ruffles (as in real crochet), a cylinder
+stays a tube, a cone with increases every other round has an even profile,
+nothing spins, and tension is measured against rest lengths.
 
 ![A circle with too many increases ruffles](docs/screenshots/05-ruffle.png)
+
+Smoothed round lengths, before and after (cone with increases every other
+round; Emmanuel's cone; the ball is unaffected):
+
+![Cone, Fil, before/after](docs/screenshots/10-cone-fil-avant-apres.png)
+![Emmanuel's cone, Surface, before/after](docs/screenshots/15-emmanuel-surface-avant-apres.png)
+![Ball, before/after: unchanged](docs/screenshots/12-ball-unchanged.png)
 
 ## Technical choices
 

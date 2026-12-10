@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Round } from "../pattern";
 import { DEFAULT_WIDTH_RATIO } from "../sim/graph";
-import type { RealisticOptions } from "./realistic";
+import { LOOSE_COLOR, TIGHT_COLOR, type RealisticOptions } from "./realistic";
 import {
   HIGHLIGHT_COLOR,
   PARENT_LINK_COLOR,
@@ -29,11 +29,16 @@ const LINE_LEGEND: [string, string][] = [
   [HIGHLIGHT_COLOR, "rang du curseur"],
 ];
 
-const DEFAULT_REALISTIC: Required<Pick<RealisticOptions, "stuffing" | "pressure" | "gravity" | "widthRatio">> = {
+const DEFAULT_REALISTIC: Required<
+  Pick<RealisticOptions, "stuffing" | "pressure" | "gravity" | "widthRatio" | "render" | "roundColors" | "tension">
+> = {
   stuffing: true,
   pressure: 0.5,
   gravity: false,
   widthRatio: DEFAULT_WIDTH_RATIO,
+  render: "yarn",
+  roundColors: false,
+  tension: false,
 };
 
 export function Preview({ rounds, highlightRounds }: Props) {
@@ -102,6 +107,38 @@ export function Preview({ rounds, highlightRounds }: Props) {
             Réglages {optionsOpen ? "▾" : "▸"}
           </button>
           <div className="preview-options-body">
+          <div className="render-switch" role="radiogroup" aria-label="Rendu">
+            <span>Rendu</span>
+            {(
+              [
+                ["yarn", "Fil"],
+                ["surface", "Surface"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={realistic.render === id}
+                className={realistic.render === id ? "active" : ""}
+                onClick={() => update({ render: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              checked={realistic.roundColors}
+              onChange={(e) => update({ roundColors: e.target.checked })}
+            />
+            Couleur par rang
+          </label>
+          <label title="Rouge : maille trop tendue, bleu : trop lâche (écart de plus de 15 %)">
+            <input type="checkbox" checked={realistic.tension} onChange={(e) => update({ tension: e.target.checked })} />
+            Tension des mailles
+          </label>
           <label>
             <input type="checkbox" checked={realistic.stuffing} onChange={(e) => update({ stuffing: e.target.checked })} />
             Rembourrage
@@ -151,9 +188,21 @@ export function Preview({ rounds, highlightRounds }: Props) {
             ))}
           </>
         ) : (
-          <span>
-            Simulation physique des mailles · <b style={{ background: HIGHLIGHT_COLOR }} /> rang du curseur
-          </span>
+          <>
+            <span>
+              Simulation physique des mailles · <b style={{ background: HIGHLIGHT_COLOR }} /> rang du curseur
+            </span>
+            {realistic.tension && (
+              <>
+                <span>
+                  <i style={{ background: TIGHT_COLOR }} /> trop tendue
+                </span>
+                <span>
+                  <i style={{ background: LOOSE_COLOR }} /> trop lâche
+                </span>
+              </>
+            )}
+          </>
         )}
       </div>
       <button className="preview-reset" type="button" onClick={() => scene.current?.frameModel()}>

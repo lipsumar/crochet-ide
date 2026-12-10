@@ -57,6 +57,26 @@ export interface StitchGraph {
   rounds: { start: number; end: number }[];
 }
 
+/**
+ * Effective stitch count of each round, for rest lengths: ¼ previous + ½ own
+ * + ¼ next (the first and last rounds keep their own count).
+ *
+ * With exact counts, a plain round has the same circumference as the round
+ * below and must go straight up, while an increase round slants outwards: a
+ * cone with increases every other round comes out as a staircase. Real yarn
+ * stretches enough to share each increase with the neighbouring rounds, so a
+ * real cone is smooth. This filter models that: it leaves any steady rate of
+ * increase unchanged (flat discs, the increase part of a ball), turns
+ * alternating rounds (9, 9, 12, 12…) into an even progression (8.25, 9.75,
+ * 11.25, 12.75…), keeps the average count, and only slightly rounds real
+ * corners (where increases stop).
+ */
+export function effectiveCounts(counts: number[]): number[] {
+  return counts.map((c, i) =>
+    i === 0 || i === counts.length - 1 ? c : 0.25 * counts[i - 1] + 0.5 * c + 0.25 * counts[i + 1],
+  );
+}
+
 export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {}): StitchGraph {
   const h = options.stitchHeight ?? 1;
   const w = h * (options.widthRatio ?? DEFAULT_WIDTH_RATIO);
@@ -78,7 +98,8 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
     i = end;
   }
 
-  // Initial layout: the natural geometry of the rounds (flat where 6-per-round
+  // Initial layout: the natural geometry of the rounds, from their effective
+  // counts (flat where 6-per-round
   // increases make a flat disc, unlike the lifted structure view), at the
   // structure view's angles, plus a little noise to break symmetry so
   // over-increased pieces can ruffle.
@@ -87,8 +108,9 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return (seed / 0x7fffffff - 0.5) * 0.02 * h;
   };
+  const effective = effectiveCounts(rounds.map((r) => r.end - r.start));
   const rings = ringProfile(
-    rounds.map((r) => r.end - r.start),
+    effective,
     { width: w, height: h, minStep: 0 },
   );
   const natural = new Float32Array(n * 3);
@@ -120,7 +142,8 @@ export function buildStitchGraph(shape: Shape, options: StitchGraphOptions = {})
 
   rounds.forEach(({ start, end }, r) => {
     const count = end - start;
-    const ringRadius = (count * w) / (2 * Math.PI);
+    // Natural radius from the effective (smoothed) count; see effectiveCounts.
+    const ringRadius = (effective[r] * w) / (2 * Math.PI);
     // Same-round neighbours, closed loop. The rest length is the chord between
     // neighbours on the natural ring (slightly less than a stitch width for
     // small rounds); using the full width would make every round too long
